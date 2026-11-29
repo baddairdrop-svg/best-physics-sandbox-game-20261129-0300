@@ -466,6 +466,8 @@ export function createWorld(random) {
     physics.explode(c.x, c.y, 150, 520);
     addWord('BOOM!', c.x, c.y - 34);
     burst('fire', c.x, c.y, 22, 240, 0.55, 9);
+    // Expanding shockwave ring, drawn by the renderer from this effect.
+    state.effects.push({ kind: 'ring', x: c.x, y: c.y, vx: 0, vy: 0, life: 0.45, maxLife: 0.45, size: 14 });
     burst('smoke', c.x, c.y, 14, 90, 1.1, 10);
     burst('debris', c.x, c.y, 16, 300, 0.8, 4);
     state.chainNow += 1;
@@ -751,7 +753,11 @@ export function createWorld(random) {
         if (link.broken && !brokenBefore[i] && link.kind === LINK_RIGID) {
           const a = physics.particles[link.a];
           const b = physics.particles[link.b];
-          if (a && b) addWord('CRACK!', (a.x + b.x) / 2, (a.y + b.y) / 2 - 18);
+          if (a && b) {
+            addWord('CRACK!', (a.x + b.x) / 2, (a.y + b.y) / 2 - 18);
+            burst('spark', (a.x + b.x) / 2, (a.y + b.y) / 2, 8, 150, 0.4, 2.5);
+            burst('debris', (a.x + b.x) / 2, (a.y + b.y) / 2, 6, 120, 0.6, 3);
+          }
           events |= EVENT_SNAP;
         }
         // Highly strained rigid links creak before they fail.

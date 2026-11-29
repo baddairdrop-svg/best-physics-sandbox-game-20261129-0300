@@ -169,7 +169,7 @@ export function bodyAngle(physics, body) {
   if (body.kind === 'crate' || body.kind === 'metalcrate') {
     return Math.atan2(b.y - a.y, b.x - a.x);
   }
-  if (body.kind === 'plank' || body.kind === 'beam') {
+  if (body.kind === 'plank' || body.kind === 'beam' || body.kind === 'platform') {
     const last = physics.particles[body.particles[body.particles.length - 1]];
     return Math.atan2(last.y - a.y, last.x - a.x);
   }

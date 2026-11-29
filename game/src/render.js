@@ -209,10 +209,18 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(sunX, sunY, 46, 0, Math.PI * 2);
     ctx.fill();
-    // Flat dusk clouds, warm-lit from below.
+    // Two cloud layers drifting at different speeds for parallax depth.
+    for (let i = 0; i < 5; i += 1) {
+      const cx = ((i * 330 + time * 3) % 1560) - 140;
+      const cy = 86 + (i % 2) * 30;
+      ctx.fillStyle = 'rgba(230,200,225,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 110, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (let i = 0; i < 6; i += 1) {
-      const cx = ((i * 260 + time * 5) % 1460) - 90;
-      const cy = 104 + (i % 3) * 44;
+      const cx = ((i * 260 + time * 7) % 1460) - 90;
+      const cy = 120 + (i % 3) * 46;
       ctx.fillStyle = 'rgba(255,196,170,0.38)';
       ctx.beginPath();
       ctx.ellipse(cx, cy + 5, 86, 13, 0, 0, Math.PI * 2);
@@ -221,13 +229,49 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.ellipse(cx, cy, 78, 12, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(255,226,200,0.30)';
+      ctx.beginPath();
+      ctx.ellipse(cx - 34, cy - 4, 40, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-    // Layered ridges for depth, far to near.
-    ridge([[-40, 560], [180, 500], [380, 545], [560, 495], [760, 540], [980, 505], [1180, 548], [1320, 520]], 'rgba(74,58,104,0.55)');
-    ridge([[-40, 600], [220, 545], [430, 585], [640, 540], [860, 588], [1080, 550], [1320, 590]], 'rgba(46,38,80,0.72)');
+    // Three ridges far to near, the nearest carrying a pine tree line.
+    ridge([[-40, 540], [180, 480], [380, 525], [560, 475], [760, 520], [980, 485], [1180, 528], [1320, 500]], 'rgba(96,74,128,0.42)');
+    ridge([[-40, 575], [200, 520], [420, 560], [640, 515], [860, 562], [1080, 528], [1320, 565]], 'rgba(64,50,100,0.58)');
+    // Village houses with lit windows on the middle ridge.
+    ctx.fillStyle = 'rgba(30,26,58,0.75)';
+    for (const [hx, hy, hw] of [[250, 528, 26], [300, 538, 20], [690, 532, 24], [1010, 540, 22]]) {
+      ctx.fillRect(hx, hy, hw, 16);
+      ctx.beginPath();
+      ctx.moveTo(hx - 3, hy); ctx.lineTo(hx + hw / 2, hy - 10); ctx.lineTo(hx + hw + 3, hy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,214,120,0.9)';
+      ctx.fillRect(hx + 5, hy + 6, 4, 5);
+      ctx.fillRect(hx + hw - 9, hy + 6, 4, 5);
+      ctx.fillStyle = 'rgba(30,26,58,0.75)';
+    }
+    ridge([[-40, 610], [220, 558], [430, 592], [640, 552], [860, 596], [1080, 562], [1320, 600]], 'rgba(38,32,70,0.80)');
+    ctx.fillStyle = 'rgba(20,18,44,0.85)';
+    for (let i = 0; i < 34; i += 1) {
+      const tx = 170 + i * 33 + Math.sin(i * 7.3) * 8;
+      const ty = 596 + Math.sin(i * 2.1) * 14 - (i % 3) * 6;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - 16);
+      ctx.lineTo(tx + 6, ty);
+      ctx.lineTo(tx - 6, ty);
+      ctx.closePath();
+      ctx.fill();
+    }
     windmill(215, 566, 1.0, time);
     windmill(905, 578, 0.8, time + 2);
     windmill(1218, 592, 0.65, time + 4);
+    // Distant harbour gantry crane silhouettes on the far shore.
+    ctx.strokeStyle = 'rgba(24,22,52,0.65)';
+    ctx.lineWidth = 5;
+    for (const gx of [420, 760]) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 612); ctx.lineTo(gx, 500); ctx.lineTo(gx + 110, 500); ctx.lineTo(gx + 110, 612);
+      ctx.moveTo(gx, 500); ctx.lineTo(gx + 110, 560);
+      ctx.stroke();
+    }
     // Distant harbour silhouettes: container stacks and a lighthouse.
     ctx.fillStyle = 'rgba(18,24,52,0.6)';
     ctx.fillRect(880, 470, 120, 142);
@@ -322,6 +366,22 @@ export function createRenderer(canvas) {
         ctx.stroke();
       }
     }
+    // Grass tufts and mooring posts along the pier tops.
+    ctx.strokeStyle = 'rgba(120,190,110,0.75)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 46; i += 1) {
+      const gx = 170 + i * 24 + Math.sin(i * 5.7) * 6;
+      if (gx > 516 && gx < 764) continue;
+      const gy = FIELD.pierY;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx - 3, gy - 7);
+      ctx.moveTo(gx + 3, gy);
+      ctx.lineTo(gx + 5, gy - 9);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#4a3826';
+    for (const px of [300, 460, 820, 980]) ctx.fillRect(px, FIELD.pierY - 14, 8, 14);
     // Channel edge markers so the bridge gap reads at a glance.
     ctx.fillStyle = PALETTE.accent;
     ctx.fillRect(514, FIELD.pierY - 8, 8, 20);
@@ -350,7 +410,7 @@ export function createRenderer(canvas) {
     text('HARBOUR LINE', FIELD.width - 12, HARBOUR_LINE_Y - 12, 12, 'rgba(255,217,160,0.8)', 'right');
   }
 
-  function drawCrate(c, angle, cargo, silo) {
+  function drawCrate(c, angle, cargo, silo, strain = 1) {
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(angle);
@@ -400,6 +460,36 @@ export function createRenderer(canvas) {
     ctx.moveTo(-22, -8); ctx.lineTo(22, -8);
     ctx.moveTo(-22, 8); ctx.lineTo(22, 8);
     ctx.stroke();
+    // Wood knots and a sun-side top highlight.
+    ctx.strokeStyle = 'rgba(96,60,26,0.6)';
+    for (const [kx, ky] of [[-14, 14], [13, -14]]) {
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, 3.4, 2.2, 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, 1.6, 1, 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,240,205,0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-21, -21);
+    ctx.lineTo(21, -21);
+    ctx.stroke();
+    // Strain cracks split the face before the crate's links snap.
+    if (strain > 1.12) {
+      ctx.strokeStyle = 'rgba(40,22,8,0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-18, -6);
+      ctx.lineTo(-6, 0); ctx.lineTo(2, -4); ctx.lineTo(12, 3); ctx.lineTo(19, 0);
+      ctx.stroke();
+      if (strain > 1.3) {
+        ctx.beginPath();
+        ctx.moveTo(-4, 18); ctx.lineTo(1, 8); ctx.lineTo(8, 14);
+        ctx.stroke();
+      }
+    }
     if (cargo) {
       ctx.fillStyle = '#fff3c4';
       ctx.beginPath();
@@ -444,12 +534,40 @@ export function createRenderer(canvas) {
     ctx.closePath();
     ctx.stroke();
     if (steel) {
+      // Brushed-metal lines, scratches, rivets with highlight, top edge light.
+      ctx.strokeStyle = 'rgba(230,240,252,0.28)';
+      ctx.lineWidth = 1;
+      for (const ly of [-h / 4, h / 4]) {
+        ctx.beginPath();
+        ctx.moveTo(-w / 2 + 3, ly);
+        ctx.lineTo(w / 2 - 3, ly);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(40,54,72,0.5)';
+      for (let i = 0; i < 4; i += 1) {
+        const sx = -w / 2 + 14 + i * (w / 4.4);
+        ctx.beginPath();
+        ctx.moveTo(sx, -3 + (i % 2) * 5);
+        ctx.lineTo(sx + 9, -1 + (i % 2) * 4);
+        ctx.stroke();
+      }
       ctx.fillStyle = '#d7e4f2';
       for (let x = -w / 2 + 12; x < w / 2; x += 24) {
         ctx.beginPath();
         ctx.arc(x, 0, 2.6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath();
+        ctx.arc(x - 0.8, -0.8, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#d7e4f2';
       }
+      ctx.strokeStyle = 'rgba(240,248,255,0.7)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + 2, -h / 2 + 1);
+      ctx.lineTo(w / 2 - 2, -h / 2 + 1);
+      ctx.stroke();
     } else {
       ctx.strokeStyle = 'rgba(110,74,34,0.55)';
       ctx.lineWidth = 1;
@@ -466,6 +584,22 @@ export function createRenderer(canvas) {
         ctx.arc(bx, 0, 2.4, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Grain knots along the board.
+      ctx.strokeStyle = 'rgba(110,74,34,0.55)';
+      for (const kx of [-w / 4, w / 5]) {
+        ctx.beginPath();
+        ctx.ellipse(kx, 1, 4, 1.8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    // Over-strained bars crack along their length before snapping.
+    if (strain > 1.18) {
+      ctx.strokeStyle = steel ? 'rgba(20,28,40,0.8)' : 'rgba(46,28,10,0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-w / 3, -1);
+      ctx.lineTo(-w / 6, 2); ctx.lineTo(0, -2); ctx.lineTo(w / 6, 1); ctx.lineTo(w / 3, -1);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -474,6 +608,29 @@ export function createRenderer(canvas) {
     const physics = world.physics;
     const c = bodyCentre(physics, body);
     const angle = bodyAngle(physics, body);
+    // Motion trail for fast bodies: a fading streak opposite the velocity.
+    {
+      let vx = 0;
+      let vy = 0;
+      for (const id of body.particles) {
+        const p = physics.particles[id];
+        vx += p.x - p.px;
+        vy += p.y - p.py;
+      }
+      vx /= body.particles.length;
+      vy /= body.particles.length;
+      const speed = Math.hypot(vx, vy) * 60;
+      if (speed > 420) {
+        ctx.strokeStyle = `rgba(255,240,215,${Math.min(0.4, speed / 2600).toFixed(2)})`;
+        ctx.lineWidth = Math.max(3, body.h * 0.3);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(c.x - vx * 7, c.y - vy * 7);
+        ctx.lineTo(c.x, c.y);
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+      }
+    }
     // Soft shadow on the pier sells weight and height.
     if (c.y < FIELD.pierY) {
       const hgt = Math.max(0, FIELD.pierY - c.y);
@@ -491,7 +648,7 @@ export function createRenderer(canvas) {
       const b = physics.particles[link.b];
       if (a && b) strain = Math.max(strain, Math.hypot(b.x - a.x, b.y - a.y) / link.rest);
     }
-    if (body.kind === 'crate') drawCrate(c, angle, body.cargo, body.silo);
+    if (body.kind === 'crate') drawCrate(c, angle, body.cargo, body.silo, strain);
     else if (body.kind === 'platform') {
       // Rail line the platform rides, then the deck itself with arrows.
       ctx.strokeStyle = 'rgba(200,215,235,0.4)';
@@ -734,13 +891,24 @@ export function createRenderer(canvas) {
         ctx.lineWidth = 1.5;
         ctx.stroke();
       } else if (link.kind === LINK_ROPE || isCraneRope) {
-        ctx.strokeStyle = '#e8d9b0';
-        ctx.lineWidth = 2.5;
+        // Twisted rope: two offset strands with a darker core line.
+        const sag = Math.min(26, dist * 0.08);
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2 + sag;
+        ctx.strokeStyle = '#c9b183';
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
-        const sag = Math.min(26, dist * 0.08);
-        ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + sag, b.x, b.y);
+        ctx.quadraticCurveTo(mx, my, b.x, b.y);
         ctx.stroke();
+        ctx.strokeStyle = '#f2e4bc';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(mx, my, b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
       } else {
         // Welds are tinted by stress so a failing bridge warns before it snaps.
         ctx.strokeStyle = stressColor(link.rest > 0 ? dist / link.rest : 1);
@@ -749,17 +917,25 @@ export function createRenderer(canvas) {
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-        // Gold bolt nodes at both ends, like the reference truss joints.
+        // Hex bolt nodes at both ends, like the reference truss joints.
         for (const p of [a, b]) {
           ctx.fillStyle = '#ffd23e';
-          ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          for (let i = 0; i < 6; i += 1) {
+            const ha = (i * Math.PI) / 3 + 0.3;
+            const hx = p.x + Math.cos(ha) * 5.4;
+            const hy = p.y + Math.sin(ha) * 5.4;
+            if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.fill();
           ctx.strokeStyle = '#8a5a12';
           ctx.lineWidth = 1.4;
           ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(p.x - 3, p.y); ctx.lineTo(p.x + 3, p.y);
-          ctx.moveTo(p.x, p.y - 3); ctx.lineTo(p.x, p.y + 3);
-          ctx.stroke();
+          ctx.fillStyle = '#fff3c4';
+          ctx.beginPath(); ctx.arc(p.x - 1.4, p.y - 1.4, 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#8a5a12';
+          ctx.beginPath(); ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2); ctx.fill();
         }
       }
     });
@@ -828,6 +1004,16 @@ export function createRenderer(canvas) {
   function drawEffects(world) {
     for (const e of world.state.effects) {
       const t = Math.max(0, e.life / e.maxLife);
+      if (e.kind === 'ring') {
+        // Explosion shockwave: an expanding ring that fades as it grows.
+        const grow = 1 - t;
+        ctx.strokeStyle = `rgba(255,214,150,${(t * 0.75).toFixed(2)})`;
+        ctx.lineWidth = 3 + grow * 7;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.size + grow * 150, 0, Math.PI * 2);
+        ctx.stroke();
+        continue;
+      }
       if (e.kind === 'fire') ctx.fillStyle = `rgba(255,${140 + Math.floor(t * 80)},60,${t * 0.9})`;
       else if (e.kind === 'smoke') ctx.fillStyle = `rgba(200,208,220,${t * 0.4})`;
       else if (e.kind === 'dust') ctx.fillStyle = `rgba(210,190,150,${t * 0.55})`;
@@ -971,6 +1157,13 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(PANEL_W, TOP_H); ctx.lineTo(PANEL_W, FIELD.height); ctx.stroke();
     text('PARTS', PANEL_W / 2, TOP_H + 15, 13, PALETTE.accent, 'center');
+    // Header rule under each section title for panel hierarchy.
+    ctx.strokeStyle = 'rgba(255,179,71,0.4)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(14, TOP_H + 24);
+    ctx.lineTo(PANEL_W - 14, TOP_H + 24);
+    ctx.stroke();
     const buttons = toolbarButtons();
     const toolLabelY = TOP_H + 28 + Math.ceil(PARTS.length / 2) * 27 + 9;
     text('TOOLS', PANEL_W / 2, toolLabelY, 13, PALETTE.accent, 'center');
@@ -995,8 +1188,21 @@ export function createRenderer(canvas) {
       ctx.fillStyle = btnGrad;
       roundRect(b.x, b.y, b.w, b.h, 7);
       ctx.fill();
+      // Bevel: light catching the top edge, shade under the bottom edge.
+      ctx.strokeStyle = active ? 'rgba(255,246,220,0.9)' : 'rgba(170,200,240,0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(b.x + 6, b.y + 1.5);
+      ctx.lineTo(b.x + b.w - 6, b.y + 1.5);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(4,8,20,0.5)';
+      ctx.beginPath();
+      ctx.moveTo(b.x + 6, b.y + b.h - 1.5);
+      ctx.lineTo(b.x + b.w - 6, b.y + b.h - 1.5);
+      ctx.stroke();
       ctx.strokeStyle = active ? '#ffe1ae' : '#3d5c8f';
       ctx.lineWidth = 1.5;
+      roundRect(b.x, b.y, b.w, b.h, 7);
       ctx.stroke();
       if (b.kind === 'part') drawPartIcon(b.id, b.x + 11, b.y + b.h / 2, active);
       text(b.label, b.x + (b.kind === 'part' ? 22 : 7), b.y + b.h / 2, 11, active ? '#2a1a05' : PALETTE.text, 'left');
@@ -1143,6 +1349,12 @@ export function createRenderer(canvas) {
     drawToolbar(world);
     drawHud(world);
     drawOverlays(world);
+    // Gentle vignette focuses the yard without darkening the interface.
+    const vig = ctx.createRadialGradient(718, 390, 320, 718, 390, 780);
+    vig.addColorStop(0, 'rgba(10,6,20,0)');
+    vig.addColorStop(1, 'rgba(10,6,20,0.30)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(PANEL_W, TOP_H, FIELD.width - PANEL_W, FIELD.height - TOP_H);
   }
 
   function drawOverlays(world) {
