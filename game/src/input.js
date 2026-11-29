@@ -34,6 +34,7 @@ export function createInput(canvas, toLogical) {
     else if (event.code === 'KeyM') push({ type: 'toggle-snap' });
     else if (event.code === 'KeyL') push({ type: 'toggle-slow' });
     else if (event.code === 'Enter') push({ type: 'step-once' });
+    else if (event.code === 'Delete' || event.code === 'Backspace') push({ type: 'erase-selected' });
     else if (event.code === 'KeyV') push({ type: 'toggle-follow' });
     else if (event.code === 'KeyZ') push({ type: event.shiftKey ? 'redo' : 'undo' });
     else if (event.code === 'KeyU') push({ type: 'redo' });

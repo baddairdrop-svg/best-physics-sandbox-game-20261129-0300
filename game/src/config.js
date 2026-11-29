@@ -30,6 +30,7 @@ export const PARTS = [
   { id: 'rocket', name: 'Rocket', key: '0', w: 26, h: 58, mass: 1.6, cost: 35, hint: 'Thrusts along its nose' },
   { id: 'balloon', name: 'Balloon', key: '', w: 38, h: 48, mass: 0.35, cost: 22, hint: 'Lifts what it is tied to' },
   { id: 'fan', name: 'Fan', key: '', w: 40, h: 52, mass: 5.0, cost: 28, hint: 'Blows wind in its facing direction' },
+  { id: 'platform', name: 'Lift', key: '', w: 120, h: 14, mass: 50, cost: 40, hint: 'Moving platform: rides side to side on its rail' },
 ];
 
 /** Budget price of one part kind, in mk. */
@@ -47,6 +48,7 @@ export const TOOLS = [
   { id: 'spring', name: 'Spring', key: 'Y', hint: 'Click two parts to fit a spring' },
   { id: 'rotate', name: 'Rotate', key: 'O', hint: 'Click a part to rotate it 15 degrees' },
   { id: 'duplicate', name: 'Copy', key: 'K', hint: 'Click a part to duplicate it' },
+  { id: 'scale', name: 'Scale', key: 'J', hint: 'Click a part to grow it; Shift-click to shrink' },
   { id: 'erase', name: 'Erase', key: 'X', hint: 'Click a part to remove it' },
 ];
 

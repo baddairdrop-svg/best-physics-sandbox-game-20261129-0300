@@ -122,9 +122,24 @@ export function spawnPart(physics, kind, x, y, angle = 0, options = {}) {
     const b = physics.addParticle(x + bot[0], y + bot[1], 12, 2.5, { friction: 0.9 });
     body.particles = [a, b];
     body.links = [physics.addConstraint(a, b, LINK_RIGID)];
+  } else if (kind === 'platform') {
+    body.w = 120; body.h = 14;
+    body.baseX = x;
+    body.phase = (x % 9) * 0.7;
+    body.offset = 0;
+    const ids = [-60, 0, 60].map((dx) => {
+      const [rx, ry] = rotated(dx, 0, angle);
+      return physics.addParticle(x + rx, y + ry, 5, 50, { friction: 0.9, pinned: true });
+    });
+    body.particles = ids;
+    body.links = [
+      physics.addConstraint(ids[0], ids[1], LINK_RIGID),
+      physics.addConstraint(ids[1], ids[2], LINK_RIGID),
+      physics.addConstraint(ids[0], ids[2], LINK_RIGID),
+    ];
   }
   // Density drives buoyancy in physics.js: light parts float high, steel sinks.
-  const DENSITY = { crate: 0.6, metalcrate: 2.2, plank: 0.5, beam: 1.8, wheel: 1.2, motor: 1.4, ball: 2.5, bouncy: 0.4, barrel: 0.9, rocket: 0.8, balloon: 0.1, fan: 1.5 };
+  const DENSITY = { crate: 0.6, metalcrate: 2.2, plank: 0.5, beam: 1.8, wheel: 1.2, motor: 1.4, ball: 2.5, bouncy: 0.4, barrel: 0.9, rocket: 0.8, balloon: 0.1, fan: 1.5, platform: 2.0 };
   for (const id of body.particles) physics.particles[id].density = DENSITY[kind] ?? 1;
   for (let i = 0; i < body.particles.length; i += 1) {
     for (let j = i + 1; j < body.particles.length; j += 1) {

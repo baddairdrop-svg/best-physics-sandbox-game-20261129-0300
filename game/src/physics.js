@@ -179,24 +179,45 @@ export function createPhysics() {
   }
 
   function collideParticles() {
+    // Spatial hash broadphase: only nearby pairs reach the exact test, so
+    // a yard of 120+ bodies stays inside the frame budget. Resolution
+    // math is unchanged from the brute-force version.
+    const CELL = 44;
+    const grid = new Map();
+    for (let i = 0; i < particles.length; i += 1) {
+      const p = particles[i];
+      const key = `${Math.floor(p.x / CELL)}:${Math.floor(p.y / CELL)}`;
+      let cell = grid.get(key);
+      if (!cell) { cell = []; grid.set(key, cell); }
+      cell.push(i);
+    }
     for (let i = 0; i < particles.length; i += 1) {
       const a = particles[i];
-      for (let j = i + 1; j < particles.length; j += 1) {
-        if (excludedPairs.has(`${i}:${j}`)) continue;
-        const b = particles[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const minDist = a.radius + b.radius;
-        const distSq = dx * dx + dy * dy;
-        if (distSq >= minDist * minDist || distSq === 0) continue;
-        const dist = Math.sqrt(distSq);
-        const overlap = ((minDist - dist) / dist) * 0.6;
-        const totalInv = a.invMass + b.invMass;
-        if (totalInv === 0) continue;
-        const sa = a.invMass / totalInv;
-        const sb = b.invMass / totalInv;
-        if (!a.pinned) { a.x -= dx * overlap * sa; a.y -= dy * overlap * sa; }
-        if (!b.pinned) { b.x += dx * overlap * sb; b.y += dy * overlap * sb; }
+      const cx = Math.floor(a.x / CELL);
+      const cy = Math.floor(a.y / CELL);
+      for (let gx = cx - 1; gx <= cx + 1; gx += 1) {
+        for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+          const cell = grid.get(`${gx}:${gy}`);
+          if (!cell) continue;
+          for (const j of cell) {
+            if (j <= i) continue;
+            const b = particles[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const minDist = a.radius + b.radius;
+            const distSq = dx * dx + dy * dy;
+            if (distSq >= minDist * minDist || distSq === 0) continue;
+            if (excludedPairs.has(`${i}:${j}`)) continue;
+            const dist = Math.sqrt(distSq);
+            const overlap = ((minDist - dist) / dist) * 0.6;
+            const totalInv = a.invMass + b.invMass;
+            if (totalInv === 0) continue;
+            const sa = a.invMass / totalInv;
+            const sb = b.invMass / totalInv;
+            if (!a.pinned) { a.x -= dx * overlap * sa; a.y -= dy * overlap * sa; }
+            if (!b.pinned) { b.x += dx * overlap * sb; b.y += dy * overlap * sb; }
+          }
+        }
       }
     }
   }

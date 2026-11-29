@@ -3,11 +3,11 @@
 // toolbar pick parts and tools; clicks in the yard build, grab, link or
 // erase. ?shot=cover|flight|collapse|result (with &seed=N) stages that
 // scene instead of running the loop and sets window.__shotReady.
-import { CHALLENGES, FIELD, STEP } from './config.js';
+import { CHALLENGES, FIELD, PARTS, STEP, TOOLS } from './config.js';
 import { createRandom } from './random.js';
-import { EVENT_BOOM, EVENT_SPLASH, EVENT_WIN, createWorld } from './world.js';
+import { EVENT_BOOM, EVENT_CLANK, EVENT_CREAK, EVENT_SNAP, EVENT_SPLASH, EVENT_WIN, createWorld } from './world.js';
 import { createInput } from './input.js';
-import { PANEL_W, TOP_H, createRenderer, hitButton } from './render.js';
+import { PANEL_W, TOP_H, createRenderer, hitButton, pauseButtons } from './render.js';
 import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
 
@@ -48,6 +48,7 @@ function runGame() {
   let last = performance.now();
   let pointer = { x: 640, y: 360 };
   let lastSplashAt = 0;
+  let lastHoverId = '';
 
   function snap(value) {
     return world.state.snap ? Math.round(value / 8) * 8 : value;
@@ -92,7 +93,30 @@ function runGame() {
       world.resetScene(world.state.challengeId);
     } else if (button.id === 'next-challenge') {
       nextChallenge();
+    } else if (button.id === 'tpl-bridge') {
+      world.buildTemplate('bridge');
+    } else if (button.id === 'tpl-tower') {
+      world.buildTemplate('tower');
+    } else if (button.id === 'tpl-cart') {
+      world.buildTemplate('cart');
+    } else if (button.id === 'toggle-mute') {
+      audio.toggleMute();
+      world.state.message = audio.muted() ? 'Sound off.' : 'Sound on.';
+    } else if (button.id === 'toggle-help') {
+      world.state.showHelp = !world.state.showHelp;
     }
+  }
+
+  function handlePauseButton(x, y) {
+    for (const b of pauseButtons()) {
+      if (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h) continue;
+      audio.click();
+      if (b.id === 'resume') world.state.paused = false;
+      else if (b.id === 'restart') { world.resetScene(world.state.challengeId); world.state.paused = false; }
+      else if (b.id === 'next') { nextChallenge(); world.state.paused = false; }
+      return true;
+    }
+    return false;
   }
 
   let panLast = null;
@@ -109,18 +133,22 @@ function runGame() {
         st.message = `${st.selectedPart} placed. ${st.bodies.length} parts in the yard.`;
       }
     } else if (st.selectedTool === 'grab') {
-      const pid = world.physics.nearestParticle(x, y, 60);
-      if (pid >= 0) {
-        st.grab = pid;
-        st.grabX = x;
-        st.grabY = y;
+      if (shift) {
+        // Shift+drag draws a multi-select box.
+        st.selectBox = { x1: x, y1: y, x2: x, y2: y };
+        return;
+      }
+      if (world.grabAt(x, y)) {
         world.selectAt(x, y);
-        st.message = 'Grabbed. Drag to move, flick to throw.';
+        st.message = st.grabGroup ? 'Group grabbed. Drag to move together.' : 'Grabbed. Drag to move, flick to throw.';
       } else {
         // Dragging empty yard pans the camera.
         panLast = { x, y };
         st.selectedBodyId = -1;
+        st.selection = [];
       }
+    } else if (st.selectedTool === 'scale') {
+      if (world.scaleAt(x, y, shift ? 0.87 : 1.15)) audio.click();
     } else if (st.selectedTool === 'rotate') {
       if (world.rotateAt(x, y, shift ? -1 : 1)) audio.click();
     } else if (st.selectedTool === 'duplicate') {
@@ -136,7 +164,22 @@ function runGame() {
     for (const action of input.takeActions()) {
       if (action.type === 'pointer-move') {
         pointer = { x: action.x, y: action.y };
-        if (world.state.grab >= 0) {
+        // Hover tooltips: the message strip explains the button under the cursor.
+        const hover = hitButton(action.x, action.y);
+        const hoverId = hover ? `${hover.kind}:${hover.id}` : '';
+        if (hoverId !== lastHoverId) {
+          lastHoverId = hoverId;
+          if (hover) {
+            const part = PARTS.find((p) => p.id === hover.id);
+            const tool = TOOLS.find((t) => t.id === hover.id);
+            if (part) world.state.message = `${part.name} — ${part.hint} · ${part.cost} mk`;
+            else if (tool) world.state.message = `${tool.name} — ${tool.hint}`;
+          }
+        }
+        if (world.state.selectBox) {
+          world.state.selectBox.x2 = action.x;
+          world.state.selectBox.y2 = action.y;
+        } else if (world.state.grab >= 0 || world.state.grabGroup) {
           world.state.grabX = action.x;
           world.state.grabY = action.y;
         } else if (panLast) {
@@ -145,13 +188,22 @@ function runGame() {
         }
       } else if (action.type === 'pointer-down') {
         pointer = { x: action.x, y: action.y };
+        if (world.state.showHelp) { world.state.showHelp = false; continue; }
+        if (world.state.paused && handlePauseButton(action.x, action.y)) continue;
         const button = hitButton(action.x, action.y);
         if (button) handleButton(button);
         else if (action.button === 2) world.eraseAt(action.x, action.y);
         else yardClick(action.x, action.y, action.shift);
       } else if (action.type === 'pointer-up') {
+        if (world.state.selectBox) {
+          const b = world.state.selectBox;
+          world.selectBox(b.x1, b.y1, b.x2, b.y2);
+        }
         world.state.grab = -1;
+        world.state.grabGroup = null;
         panLast = null;
+      } else if (action.type === 'erase-selected') {
+        if (world.eraseSelected()) audio.thud(0.4);
       } else if (action.type === 'zoom') {
         renderer.zoomBy(action.dir > 0 ? 1.12 : 1 / 1.12, action.x, action.y);
       } else if (action.type === 'step-once') {
@@ -240,6 +292,9 @@ function runGame() {
       lastSplashAt = now;
     }
     if (events & EVENT_WIN) audio.win();
+    if (events & EVENT_SNAP) audio.snap();
+    if (events & EVENT_CREAK) audio.creak();
+    if (events & EVENT_CLANK) audio.clank();
     // Follow camera: keep the cargo centred while V is on.
     if (renderer.view.follow) {
       const cargo = world.cargoBody();

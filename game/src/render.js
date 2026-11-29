@@ -42,6 +42,11 @@ export function toolbarButtons() {
     { id: 'redo', label: 'Redo', key: '⇧Z' },
     { id: 'reset-scene', label: 'Reset', key: 'C' },
     { id: 'next-challenge', label: 'Next', key: 'N' },
+    { id: 'tpl-bridge', label: 'Bridge', key: '' },
+    { id: 'tpl-tower', label: 'Tower', key: '' },
+    { id: 'tpl-cart', label: 'Cart', key: '' },
+    { id: 'toggle-mute', label: 'Sound', key: '' },
+    { id: 'toggle-help', label: 'Help', key: '' },
   ];
   actions.forEach((action, i) => {
     buttons.push({
@@ -50,6 +55,15 @@ export function toolbarButtons() {
     });
   });
   return buttons;
+}
+
+/** Pause-menu button rectangles, shared with main.js for clicks. */
+export function pauseButtons() {
+  return [
+    { id: 'resume', label: 'Resume', x: 540, y: 330, w: 200, h: 40 },
+    { id: 'restart', label: 'Restart level', x: 540, y: 382, w: 200, h: 40 },
+    { id: 'next', label: 'Next challenge', x: 540, y: 434, w: 200, h: 40 },
+  ];
 }
 
 export function hitButton(x, y) {
@@ -381,7 +395,7 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function drawBar(c, angle, w, h, steel) {
+  function drawBar(c, angle, w, h, steel, strain = 1) {
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(angle);
@@ -395,11 +409,25 @@ export function createRenderer(canvas) {
       grad.addColorStop(0.5, '#b98a52');
       grad.addColorStop(1, '#966e3c');
     }
+    // Loaded bars visibly sag: bend grows with link strain.
+    const sag = Math.min(9, Math.max(0, (strain - 1.02) * 60));
     ctx.fillStyle = grad;
-    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, -h / 2);
+    ctx.quadraticCurveTo(0, -h / 2 + sag, w / 2, -h / 2);
+    ctx.lineTo(w / 2, h / 2);
+    ctx.quadraticCurveTo(0, h / 2 + sag, -w / 2, h / 2);
+    ctx.closePath();
+    ctx.fill();
     ctx.strokeStyle = steel ? '#42566e' : '#6e4a22';
     ctx.lineWidth = 2;
-    ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, -h / 2);
+    ctx.quadraticCurveTo(0, -h / 2 + sag, w / 2, -h / 2);
+    ctx.lineTo(w / 2, h / 2);
+    ctx.quadraticCurveTo(0, h / 2 + sag, -w / 2, h / 2);
+    ctx.closePath();
+    ctx.stroke();
     if (steel) {
       ctx.fillStyle = '#d7e4f2';
       for (let x = -w / 2 + 12; x < w / 2; x += 24) {
@@ -439,7 +467,29 @@ export function createRenderer(canvas) {
       ctx.ellipse(c.x, FIELD.pierY + 6, Math.max(12, body.w * 0.55), 6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Strain of the body's own links drives the visible sag in drawBar.
+    let strain = 1;
+    for (const linkId of body.links) {
+      const link = physics.constraints[linkId];
+      if (!link || link.broken || link.rest <= 0) continue;
+      const a = physics.particles[link.a];
+      const b = physics.particles[link.b];
+      if (a && b) strain = Math.max(strain, Math.hypot(b.x - a.x, b.y - a.y) / link.rest);
+    }
     if (body.kind === 'crate') drawCrate(c, angle, body.cargo, body.silo);
+    else if (body.kind === 'platform') {
+      // Rail line the platform rides, then the deck itself with arrows.
+      ctx.strokeStyle = 'rgba(200,215,235,0.4)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo((body.baseX ?? c.x) - 150, c.y + 12);
+      ctx.lineTo((body.baseX ?? c.x) + 150, c.y + 12);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawBar(c, angle, body.w, body.h, true, 1);
+      text('◀ ▶', c.x, c.y, 11, '#ffe1ae', 'center');
+    }
     else if (body.kind === 'metalcrate') {
       ctx.save();
       ctx.translate(c.x, c.y);
@@ -512,8 +562,8 @@ export function createRenderer(canvas) {
       text(body.dir >= 0 ? '▶▶' : '◀◀', 0, -6, 10, '#ffe9c4', 'center');
       ctx.restore();
     }
-    else if (body.kind === 'plank') drawBar(c, angle, body.w, body.h, false);
-    else if (body.kind === 'beam') drawBar(c, angle, body.w, body.h, true);
+    else if (body.kind === 'plank') drawBar(c, angle, body.w, body.h, false, strain);
+    else if (body.kind === 'beam') drawBar(c, angle, body.w, body.h, true, strain);
     else if (body.kind === 'wheel') {
       const p = physics.particles[body.particles[0]];
       const spin = (p.x - p.px) * 2 + world.state.time * 0.4;
@@ -848,6 +898,11 @@ export function createRenderer(canvas) {
       ctx.beginPath(); ctx.ellipse(0, -2, 5.5, 6.5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = wood;
       ctx.fillRect(-3, 5, 6, 4);
+    } else if (id === 'platform') {
+      ctx.fillStyle = steel;
+      ctx.fillRect(-8, -2.5, 16, 5);
+      ctx.fillStyle = '#e8a33d';
+      ctx.fillRect(-8, 3.5, 16, 1.6);
     } else if (id === 'fan') {
       ctx.strokeStyle = steel;
       ctx.lineWidth = 1.6;
@@ -977,18 +1032,48 @@ export function createRenderer(canvas) {
     drawBackground(world.state.time);
     drawPiers();
     drawLinks(world);
-    for (const body of world.state.bodies) drawBody(world, body);
-    // Selection outline around the inspected body.
-    const selected = world.state.bodies.find((b) => b.id === world.state.selectedBodyId);
-    if (selected) {
-      const c = bodyCentre(world.physics, selected);
+    for (const body of world.state.bodies) {
+      // Fresh parts pop in with a quick scale-up.
+      const age = world.state.time - (body.bornAt ?? 0);
+      if (age >= 0 && age < 0.18) {
+        const c = bodyCentre(world.physics, body);
+        const s = 0.7 + 0.3 * (age / 0.18);
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(s, s);
+        ctx.translate(-c.x, -c.y);
+        drawBody(world, body);
+        ctx.restore();
+      } else {
+        drawBody(world, body);
+      }
+    }
+    // Selection outlines: the inspected body plus any multi-selection.
+    const outlined = new Set(world.state.selection ?? []);
+    if (world.state.selectedBodyId >= 0) outlined.add(world.state.selectedBodyId);
+    for (const body of world.state.bodies) {
+      if (!outlined.has(body.id)) continue;
+      const c = bodyCentre(world.physics, body);
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 5]);
       ctx.beginPath();
-      ctx.arc(c.x, c.y, Math.max(selected.w, selected.h) / 2 + 10, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y, Math.max(body.w, body.h) / 2 + 10, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+    // Drag rectangle while box-selecting.
+    const box = world.state.selectBox;
+    if (box) {
+      ctx.fillStyle = 'rgba(120,200,255,0.14)';
+      ctx.strokeStyle = 'rgba(120,200,255,0.85)';
+      ctx.lineWidth = 1.6;
+      const bx = Math.min(box.x1, box.x2);
+      const by = Math.min(box.y1, box.y2);
+      const bw = Math.abs(box.x2 - box.x1);
+      const bh = Math.abs(box.y2 - box.y1);
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
     }
     drawCrane(world);
     drawEffects(world);
@@ -996,6 +1081,73 @@ export function createRenderer(canvas) {
     drawGhost(world, pointer);
     drawToolbar(world);
     drawHud(world);
+    drawOverlays(world);
+  }
+
+  function drawOverlays(world) {
+    const st = world.state;
+    // Inspection panel for the selected body, bottom-right of the yard.
+    const sel = st.bodies.find((b) => b.id === st.selectedBodyId);
+    if (sel && !st.paused && !st.showHelp) {
+      const mass = sel.particles.reduce((sum, id) => sum + (world.physics.particles[id].invMass > 0 ? 1 / world.physics.particles[id].invMass : 0), 0);
+      let speed = 0;
+      for (const id of sel.particles) {
+        const p = world.physics.particles[id];
+        speed = Math.max(speed, Math.hypot(p.x - p.px, p.y - p.py) / (1 / 60));
+      }
+      ctx.fillStyle = 'rgba(10,18,36,0.88)';
+      roundRect(962, 632, 306, 76, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,179,71,0.6)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      text(`INSPECT: ${sel.kind.toUpperCase()}`, 978, 650, 13, PALETTE.accent, 'left');
+      text(`Mass ${mass.toFixed(1)} · Speed ${Math.round(speed)} px/s`, 978, 672, 12, PALETTE.text, 'left');
+      text(`Size ${sel.w}x${sel.h} · ${sel.particles.length} joints · ${sel.links.length} links`, 978, 692, 12, PALETTE.muted, 'left');
+    }
+    if (st.showHelp) {
+      ctx.fillStyle = 'rgba(6,10,24,0.82)';
+      ctx.fillRect(PANEL_W, TOP_H, FIELD.width - PANEL_W, FIELD.height - TOP_H);
+      ctx.fillStyle = 'rgba(13,24,44,0.96)';
+      roundRect(330, 120, 620, 440, 14);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      text('HOW TO PLAY', 640, 150, 20, PALETTE.accent, 'center');
+      const lines = [
+        'Pick a part on the left, click the yard to place it. R rotates.',
+        'Space switches Build / Play. L is slow motion. Enter steps one frame.',
+        'Weld locks two parts rigid. Hinge lets them rotate. Rope and Spring link loosely.',
+        'Grab drags parts. Shift+drag selects many; Delete erases the selection.',
+        'Crane: A/D travel, arrow keys hoist, F hooks or releases a load.',
+        'Motor wheels drive, fans blow, balloons lift, TNT chains. Water floats light parts.',
+        'Save / Load keep your construction. Templates drop ready-made builds.',
+        'Wheel zooms, V follows the cargo, P pauses. Click anywhere to close this help.',
+      ];
+      lines.forEach((line, i) => text(line, 640, 196 + i * 38, 14, PALETTE.text, 'center'));
+      text('Complete challenges for stars. Free Build has no score — just experiment.', 640, 522, 13, PALETTE.muted, 'center');
+    }
+    if (st.paused && !st.showHelp) {
+      ctx.fillStyle = 'rgba(6,10,24,0.72)';
+      ctx.fillRect(PANEL_W, TOP_H, FIELD.width - PANEL_W, FIELD.height - TOP_H);
+      ctx.fillStyle = 'rgba(13,24,44,0.96)';
+      roundRect(490, 240, 300, 260, 14);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      text('PAUSED', 640, 282, 22, PALETTE.accent, 'center');
+      for (const b of pauseButtons()) {
+        ctx.fillStyle = '#263c66';
+        roundRect(b.x, b.y, b.w, b.h, 9);
+        ctx.fill();
+        ctx.strokeStyle = '#3d5c8f';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        text(b.label, b.x + b.w / 2, b.y + b.h / 2, 15, PALETTE.text, 'center');
+      }
+    }
   }
 
   resize();

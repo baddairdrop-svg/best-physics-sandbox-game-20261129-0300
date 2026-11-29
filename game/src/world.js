@@ -11,6 +11,9 @@ export const EVENT_BOOM = 1;
 export const EVENT_SPLASH = 2;
 export const EVENT_WIN = 4;
 export const EVENT_THUD = 8;
+export const EVENT_SNAP = 16;
+export const EVENT_CREAK = 32;
+export const EVENT_CLANK = 64;
 
 /** Green delivery zone on the right pier and the stack pad on the left. */
 export const DELIVERY_ZONE = { x: 820, y: FIELD.pierY - 96, w: 170, h: 96 };
@@ -48,6 +51,10 @@ export function createWorld(random) {
     won: false,
     message: 'Build anything. Pick a part, click the yard to place it.',
     selectedBodyId: -1,
+    selection: [],
+    selectBox: null,
+    grabGroup: null,
+    showHelp: false,
     linkFirst: -1,
     grab: -1,
     grabX: 0,
@@ -318,6 +325,119 @@ export function createWorld(random) {
     }
   }
 
+  /** Scale the body under (x, y) around its centre (grow or shrink). */
+  function scaleAt(x, y, factor = 1.15) {
+    const hit = bodyAt(x, y, 52);
+    if (!hit) return false;
+    pushHistory();
+    const body = hit.body;
+    const c = bodyCentre(physics, body);
+    for (const id of body.particles) {
+      const p = physics.particles[id];
+      p.x = c.x + (p.x - c.x) * factor;
+      p.y = c.y + (p.y - c.y) * factor;
+      p.px = p.x; p.py = p.y;
+      p.radius = Math.min(30, Math.max(2, p.radius * factor));
+    }
+    for (const linkId of body.links) {
+      const link = physics.constraints[linkId];
+      if (link) link.rest *= factor;
+    }
+    body.w = Math.round(body.w * factor);
+    body.h = Math.round(body.h * factor);
+    state.selectedBodyId = body.id;
+    state.message = `${body.kind} scaled ${factor > 1 ? 'up' : 'down'}.`;
+    return true;
+  }
+
+  /** Select every body whose centre lies in the drag rectangle. */
+  function selectBox(x1, y1, x2, y2) {
+    const minX = Math.min(x1, x2);
+    const maxX = Math.max(x1, x2);
+    const minY = Math.min(y1, y2);
+    const maxY = Math.max(y1, y2);
+    state.selection = state.bodies
+      .filter((b) => {
+        const c = bodyCentre(physics, b);
+        return c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY;
+      })
+      .map((b) => b.id);
+    state.selectBox = null;
+    state.message = state.selection.length
+      ? `${state.selection.length} parts selected. Drag to move together, Delete removes them.`
+      : 'Nothing selected.';
+    return state.selection.length;
+  }
+
+  /** Erase every selected body at once. */
+  function eraseSelected() {
+    if (!state.selection.length) return false;
+    pushHistory();
+    const doomed = state.bodies.filter((b) => state.selection.includes(b.id));
+    for (const body of doomed) {
+      const c = bodyCentre(physics, body);
+      burst('dust', c.x, c.y, 8, 80, 0.4, 4);
+      removeBody(body);
+    }
+    state.selection = [];
+    state.selectedBodyId = -1;
+    state.message = `${doomed.length} parts erased.`;
+    return true;
+  }
+
+  /** Start a grab: a whole selection moves together when one member is held. */
+  function grabAt(x, y) {
+    const pid = physics.nearestParticle(x, y, 60);
+    if (pid < 0) return false;
+    const owner = state.bodies.find((b) => b.particles.includes(pid));
+    if (owner && state.selection.length > 1 && state.selection.includes(owner.id)) {
+      state.grabGroup = [];
+      for (const body of state.bodies) {
+        if (!state.selection.includes(body.id)) continue;
+        for (const id of body.particles) {
+          const p = physics.particles[id];
+          state.grabGroup.push({ pid: id, dx: p.x - x, dy: p.y - y });
+        }
+      }
+      state.grab = -1;
+    } else {
+      state.grabGroup = null;
+      state.grab = pid;
+    }
+    state.grabX = x;
+    state.grabY = y;
+    return true;
+  }
+
+  /** Place a ready-made construction template at the yard centre. */
+  function buildTemplate(name) {
+    pushHistory();
+    const ground = FIELD.pierY;
+    if (name === 'bridge') {
+      place('crate', 520, ground - 23, 0);
+      place('crate', 760, ground - 23, 0);
+      place('beam', 640, ground - 52, 0);
+      place('crate', 640, ground - 96, 0, { cargo: true });
+      state.message = 'Bridge template placed. Press Space to test it.';
+    } else if (name === 'tower') {
+      for (let row = 0; row < 3; row += 1) {
+        for (let col = 0; col < 3 - row; col += 1) {
+          place('crate', 560 + col * 46 + row * 23, ground - 23 - row * 45, 0);
+        }
+      }
+      place('barrel', 606, ground - 180, 0);
+      state.message = 'Tower template placed. Topple it!';
+    } else if (name === 'cart') {
+      place('plank', 420, ground - 40, 0);
+      place('wheel', 385, ground - 18, 0);
+      place('wheel', 455, ground - 18, 0);
+      place('crate', 420, ground - 72, 0, { cargo: true });
+      place('rocket', 345, ground - 52, -Math.PI / 2);
+      state.message = 'Rocket cart template placed. Press Space to launch.';
+    }
+    return true;
+  }
+
   /** Advance exactly one fixed step even while paused or in build mode. */
   function stepOnce() {
     const wasPaused = state.paused;
@@ -573,6 +693,27 @@ export function createWorld(random) {
           p.y += (state.grabY - p.y) * 0.35;
         }
       }
+      // A grabbed selection moves as one group, offsets preserved.
+      if (state.grabGroup) {
+        for (const item of state.grabGroup) {
+          const p = physics.particles[item.pid];
+          if (!p) continue;
+          p.x += (state.grabX + item.dx - p.x) * 0.35;
+          p.y += (state.grabY + item.dy - p.y) * 0.35;
+        }
+      }
+      // Moving platforms ride their rail; riders inherit part of the motion.
+      for (const body of state.bodies) {
+        if (body.kind !== 'platform') continue;
+        const target = Math.sin(state.time * 0.7 + (body.phase ?? 0)) * 90;
+        const dx = target - (body.offset ?? 0);
+        body.offset = target;
+        for (const id of body.particles) {
+          const p = physics.particles[id];
+          p.x += dx;
+          p.px += dx * 0.55;
+        }
+      }
       // Crane trolley follows its rail; the rope link does the rest.
       const anchor = physics.particles[state.crane.anchor];
       if (anchor) { anchor.x = state.crane.x; anchor.y = 104; anchor.px = anchor.x; anchor.py = anchor.y; }
@@ -585,6 +726,22 @@ export function createWorld(random) {
           const a = physics.particles[link.a];
           const b = physics.particles[link.b];
           if (a && b) addWord('CRACK!', (a.x + b.x) / 2, (a.y + b.y) / 2 - 18);
+          events |= EVENT_SNAP;
+        }
+        // Highly strained rigid links creak before they fail.
+        if (!link.broken && link.kind === LINK_RIGID && link.rest > 0) {
+          const a = physics.particles[link.a];
+          const b = physics.particles[link.b];
+          if (a && b && Math.hypot(b.x - a.x, b.y - a.y) / link.rest > 1.18) events |= EVENT_CREAK;
+        }
+      }
+      // Hard steel impacts clank; hard wood impacts thud (audio throttles).
+      for (const body of state.bodies) {
+        const steel = body.kind === 'beam' || body.kind === 'metalcrate' || body.kind === 'platform' || body.kind === 'ball';
+        if (!steel) continue;
+        for (const id of body.particles) {
+          const p = physics.particles[id];
+          if (p.contact > 0 && Math.hypot(p.x - p.px, p.y - p.py) / STEP > 420) { events |= EVENT_CLANK; break; }
         }
       }
       // Splashes and landing dust give the impacts weight.
@@ -624,5 +781,6 @@ export function createWorld(random) {
     place, eraseAt, linkAt, bodyAt, toggleCraneHook, detachCrane,
     resetScene, step, igniteBarrel, cargoBody, undo, redo,
     rotateAt, duplicateAt, selectAt, saveConstruction, loadConstruction, stepOnce,
+    scaleAt, selectBox, eraseSelected, grabAt, buildTemplate,
   };
 }
