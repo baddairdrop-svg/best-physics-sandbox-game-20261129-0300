@@ -3,7 +3,7 @@
 // painted here: the parts toolbar, the challenge card, textured materials,
 // the crane, force effects and the result of the player's construction.
 import { CHALLENGES, FIELD, FONT, PALETTE, PARTS, TOOLS } from './config.js';
-import { LINK_ROPE, LINK_SPRING } from './physics.js';
+import { LINK_HINGE, LINK_ROPE, LINK_SPRING } from './physics.js';
 import { bodyAngle, bodyCentre } from './parts.js';
 import { DELIVERY_ZONE, HARBOUR_LINE_Y, STACK_PAD } from './world.js';
 
@@ -13,27 +13,36 @@ export const TOP_H = 58;
 
 export function toolbarButtons() {
   const buttons = [];
+  const halfW = (PANEL_W - 20) / 2;
+  // Parts in two columns: twelve parts, six rows.
   let y = TOP_H + 28;
-  for (const part of PARTS) {
-    buttons.push({ kind: 'part', id: part.id, label: part.name, key: part.key, x: 8, y, w: PANEL_W - 16, h: 27 });
-    y += 29;
-  }
-  y += 18;
-  for (const tool of TOOLS) {
-    buttons.push({ kind: 'tool', id: tool.id, label: tool.name, key: tool.key, x: 8, y, w: PANEL_W - 16, h: 25 });
-    y += 27;
-  }
-  y += 6;
-  // Actions in two columns so Play, Slow-Mo, Undo, Redo, Reset and Next fit.
+  PARTS.forEach((part, i) => {
+    buttons.push({
+      kind: 'part', id: part.id, label: part.name, key: part.key,
+      x: 8 + (i % 2) * (halfW + 4), y: y + Math.floor(i / 2) * 27, w: halfW, h: 24,
+    });
+  });
+  y += Math.ceil(PARTS.length / 2) * 27 + 18;
+  // Tools in two columns: nine tools, five rows.
+  TOOLS.forEach((tool, i) => {
+    buttons.push({
+      kind: 'tool', id: tool.id, label: tool.name, key: tool.key,
+      x: 8 + (i % 2) * (halfW + 4), y: y + Math.floor(i / 2) * 27, w: halfW, h: 24,
+    });
+  });
+  y += Math.ceil(TOOLS.length / 2) * 27 + 8;
+  // Actions in two columns so Play, Step, Save, Load and the rest fit.
   const actions = [
     { id: 'toggle-play', label: 'Play', key: 'Spc' },
     { id: 'toggle-slow', label: 'Slow-Mo', key: 'L' },
+    { id: 'step-once', label: 'Step', key: '↵' },
+    { id: 'save-build', label: 'Save', key: '' },
+    { id: 'load-build', label: 'Load', key: '' },
     { id: 'undo', label: 'Undo', key: 'Z' },
     { id: 'redo', label: 'Redo', key: '⇧Z' },
     { id: 'reset-scene', label: 'Reset', key: 'C' },
     { id: 'next-challenge', label: 'Next', key: 'N' },
   ];
-  const halfW = (PANEL_W - 20) / 2;
   actions.forEach((action, i) => {
     buttons.push({
       kind: 'action', id: action.id, label: action.label, key: action.key,
@@ -52,7 +61,28 @@ export function hitButton(x, y) {
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
-  const view = { scale: 1, x: 0, y: 0, w: 0, h: 0 };
+  const view = { scale: 1, x: 0, y: 0, w: 0, h: 0, fit: 1, zoom: 1, cx: FIELD.width / 2, cy: FIELD.height / 2, follow: false };
+
+  function applyView() {
+    view.scale = view.fit * view.zoom;
+    view.x = view.w / 2 - view.cx * view.scale;
+    view.y = view.h / 2 - view.cy * view.scale;
+  }
+
+  function zoomBy(factor, lx = view.cx, ly = view.cy) {
+    const before = view.zoom;
+    view.zoom = Math.min(2.2, Math.max(0.6, view.zoom * factor));
+    if (view.zoom === before) return;
+    view.cx = lx + (view.cx - lx) * (before / view.zoom);
+    view.cy = ly + (view.cy - ly) * (before / view.zoom);
+    applyView();
+  }
+
+  function panBy(dx, dy) {
+    view.cx = Math.min(FIELD.width - 120, Math.max(120, view.cx - dx));
+    view.cy = Math.min(FIELD.height - 80, Math.max(80, view.cy - dy));
+    applyView();
+  }
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
@@ -60,11 +90,10 @@ export function createRenderer(canvas) {
     const height = Math.round(window.innerHeight * ratio);
     canvas.width = width;
     canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
+    view.fit = Math.min(width / FIELD.width, height / FIELD.height);
     view.w = width;
     view.h = height;
+    applyView();
   }
 
   function toLogical(clientX, clientY, rectW, rectH) {
@@ -264,6 +293,78 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     if (body.kind === 'crate') drawCrate(c, angle, body.cargo, body.silo);
+    else if (body.kind === 'metalcrate') {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#8fa5bd';
+      ctx.fillRect(-22, -22, 44, 44);
+      ctx.strokeStyle = '#42566e';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-22, -22, 44, 44);
+      ctx.fillStyle = '#d7e4f2';
+      for (const [rx, ry] of [[-16, -16], [16, -16], [16, 16], [-16, 16]]) {
+        ctx.beginPath(); ctx.arc(rx, ry, 3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = '#5a6b82';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.stroke();
+      ctx.restore();
+    } else if (body.kind === 'bouncy') {
+      const grad = ctx.createRadialGradient(c.x - 6, c.y - 7, 3, c.x, c.y, 19);
+      grad.addColorStop(0, '#ffd3e8');
+      grad.addColorStop(1, '#e85d9e');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(c.x, c.y, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#8c2f5e';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (body.kind === 'motor') {
+      const p = physics.particles[body.particles[0]];
+      const spin = (p.x - p.px) * 2 + world.state.time * 2.2 * (body.dir ?? 1);
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.fillStyle = '#232a36';
+      ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e8a33d';
+      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#7a4d12';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i += 1) {
+        const a = spin + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 15, Math.sin(a) * 15);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#2a1a05';
+      text(body.dir >= 0 ? '▶' : '◀', 0, 1, 11, '#2a1a05', 'center');
+      ctx.restore();
+    } else if (body.kind === 'fan') {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#33465f';
+      ctx.fillRect(-20, -26, 40, 52);
+      ctx.strokeStyle = '#16243a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-20, -26, 40, 52);
+      ctx.fillStyle = '#101c2e';
+      ctx.beginPath(); ctx.arc(0, -6, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#c7d3e4';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i += 1) {
+        const a = world.state.time * 9 * (body.dir ?? 1) + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(Math.cos(a) * 13, -6 + Math.sin(a) * 13);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#e8a33d';
+      ctx.fillRect(-14, 18, 28, 5);
+      text(body.dir >= 0 ? '▶▶' : '◀◀', 0, -6, 10, '#ffe9c4', 'center');
+      ctx.restore();
+    }
     else if (body.kind === 'plank') drawBar(c, angle, body.w, body.h, false);
     else if (body.kind === 'beam') drawBar(c, angle, body.w, body.h, true);
     else if (body.kind === 'wheel') {
@@ -386,6 +487,19 @@ export function createRenderer(canvas) {
           if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
         ctx.stroke();
+      } else if (link.kind === LINK_HINGE) {
+        // Hinges draw amber with a pivot dot: they rotate, welds do not.
+        ctx.strokeStyle = '#e8a13a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.fillStyle = '#fff3c4';
+        ctx.beginPath(); ctx.arc((a.x + b.x) / 2, (a.y + b.y) / 2, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#8a5a12';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       } else if (link.kind === LINK_ROPE || isCraneRope) {
         ctx.strokeStyle = '#e8d9b0';
         ctx.lineWidth = 2.5;
@@ -486,7 +600,7 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(120,255,170,0.16)';
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 5]);
-    if (part.id === 'wheel' || part.id === 'ball' || part.id === 'balloon') {
+    if (part.id === 'wheel' || part.id === 'ball' || part.id === 'balloon' || part.id === 'bouncy' || part.id === 'motor') {
       ctx.beginPath(); ctx.arc(0, 0, part.w / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else {
       ctx.fillRect(-part.w / 2, -part.h / 2, part.w, part.h);
@@ -505,7 +619,7 @@ export function createRenderer(canvas) {
     ctx.beginPath(); ctx.moveTo(PANEL_W, TOP_H); ctx.lineTo(PANEL_W, FIELD.height); ctx.stroke();
     text('PARTS', PANEL_W / 2, TOP_H + 15, 13, PALETTE.accent, 'center');
     const buttons = toolbarButtons();
-    const toolLabelY = TOP_H + 28 + PARTS.length * 29 + 9;
+    const toolLabelY = TOP_H + 28 + Math.ceil(PARTS.length / 2) * 27 + 9;
     text('TOOLS', PANEL_W / 2, toolLabelY, 13, PALETTE.accent, 'center');
     for (const b of buttons) {
       const active = (b.kind === 'part' && st.selectedPart === b.id && st.selectedTool === 'build')
@@ -518,8 +632,8 @@ export function createRenderer(canvas) {
       ctx.strokeStyle = active ? '#ffd9a0' : '#35527e';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      text(b.label, b.x + 10, b.y + b.h / 2, 13, active ? '#2a1a05' : PALETTE.text, 'left');
-      text(b.key, b.x + b.w - 8, b.y + b.h / 2, 11, active ? '#5c3d10' : PALETTE.muted, 'right');
+      text(b.label, b.x + 7, b.y + b.h / 2, 11, active ? '#2a1a05' : PALETTE.text, 'left');
+      if (b.key && b.label.length <= 7) text(b.key, b.x + b.w - 6, b.y + b.h / 2, 10, active ? '#5c3d10' : PALETTE.muted, 'right');
     }
     const footY = FIELD.height - 44;
     // Stress legend: the same green-to-red scale the welds are tinted with.
@@ -575,6 +689,18 @@ export function createRenderer(canvas) {
     drawPiers();
     drawLinks(world);
     for (const body of world.state.bodies) drawBody(world, body);
+    // Selection outline around the inspected body.
+    const selected = world.state.bodies.find((b) => b.id === world.state.selectedBodyId);
+    if (selected) {
+      const c = bodyCentre(world.physics, selected);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(selected.w, selected.h) / 2 + 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     drawCrane(world);
     drawEffects(world);
     drawWords(world);
@@ -585,5 +711,5 @@ export function createRenderer(canvas) {
 
   resize();
   window.addEventListener('resize', resize);
-  return { draw, toLogical };
+  return { draw, toLogical, view, zoomBy, panBy, applyView };
 }

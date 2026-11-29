@@ -5,7 +5,9 @@
 // them, so placement is precise at any window size.
 import { PARTS, TOOLS } from './config.js';
 
-const PART_KEYS = new Map(PARTS.map((p) => [`Digit${p.key}`, p.id]));
+const PART_KEYS = new Map(
+  PARTS.filter((p) => /^[0-9]$/.test(p.key)).map((p) => [`Digit${p.key}`, p.id]),
+);
 const TOOL_KEYS = new Map(TOOLS.map((t) => [`Key${t.key}`, t.id]));
 
 export function createInput(canvas, toLogical) {
@@ -31,6 +33,8 @@ export function createInput(canvas, toLogical) {
     else if (event.code === 'KeyN') push({ type: 'next-challenge' });
     else if (event.code === 'KeyM') push({ type: 'toggle-snap' });
     else if (event.code === 'KeyL') push({ type: 'toggle-slow' });
+    else if (event.code === 'Enter') push({ type: 'step-once' });
+    else if (event.code === 'KeyV') push({ type: 'toggle-follow' });
     else if (event.code === 'KeyZ') push({ type: event.shiftKey ? 'redo' : 'undo' });
     else if (event.code === 'KeyU') push({ type: 'redo' });
     else if (event.code === 'Minus') push({ type: 'gravity', dir: -1 });
@@ -58,9 +62,14 @@ export function createInput(canvas, toLogical) {
     updatePointer(event);
     pointer.down = true;
     canvas.setPointerCapture?.(event.pointerId);
-    push({ type: 'pointer-down', x: pointer.x, y: pointer.y, button: event.button });
+    push({ type: 'pointer-down', x: pointer.x, y: pointer.y, button: event.button, shift: event.shiftKey });
     event.preventDefault();
   });
+  canvas.addEventListener('wheel', (event) => {
+    updatePointer(event);
+    push({ type: 'zoom', dir: event.deltaY < 0 ? 1 : -1, x: pointer.x, y: pointer.y });
+    event.preventDefault();
+  }, { passive: false });
   canvas.addEventListener('pointerup', (event) => {
     updatePointer(event);
     pointer.down = false;

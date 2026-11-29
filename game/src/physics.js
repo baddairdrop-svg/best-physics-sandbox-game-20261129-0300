@@ -5,10 +5,12 @@
 // bridges wobble, towers topple and crane loads swing believably.
 import { FIELD, GRAVITY, ITERATIONS, SUBSTEPS } from './config.js';
 
-/** Constraint kinds: rigid holds its length, rope only caps it, spring eases. */
+/** Constraint kinds: rigid holds its length, rope only caps it, spring eases.
+ *  Hinge is a single-point joint: it holds distance but lets bodies rotate. */
 export const LINK_RIGID = 'rigid';
 export const LINK_ROPE = 'rope';
 export const LINK_SPRING = 'spring';
+export const LINK_HINGE = 'hinge';
 
 export function createPhysics() {
   const particles = [];
@@ -118,7 +120,9 @@ export function createPhysics() {
       if (!pa.pinned) { pa.x += dx * diff * sa; pa.y += dy * diff * sa; }
       if (!pb.pinned) { pb.x -= dx * diff * sb; pb.y -= dy * diff * sb; }
       // Over-stretched rigid links snap, so a bridge can fail under load.
+      // Hinges are tougher: they bend further before they tear out.
       if (link.kind === LINK_RIGID && dist > link.rest * 2.6 + 30) link.broken = true;
+      if (link.kind === LINK_HINGE && dist > link.rest * 3.4 + 40) link.broken = true;
     }
   }
 
@@ -153,13 +157,18 @@ export function createPhysics() {
           p.contact = 1;
         }
       }
-      // Open water: buoyancy and drag instead of a hard floor.
+      // Open water: buoyancy and drag instead of a hard floor. Each wet
+      // particle springs toward a float line set by its density: wood
+      // rides at the surface, steel hangs deep, balloons barely dip.
       if (p.y + p.radius > FIELD.waterY) {
         p.wet = true;
         const depth = p.y + p.radius - FIELD.waterY;
-        p.y -= depth * 0.08;
-        p.px = p.x - (p.x - p.px) * 0.86;
-        p.py = p.y - (p.y - p.py) * 0.86;
+        const floatDepth = Math.min(26, Math.max(-6, ((p.density ?? 1) - 0.4) * 12));
+        const targetY = FIELD.waterY - p.radius + floatDepth;
+        p.y += (targetY - p.y) * 0.03;
+        const drag = 0.86 - Math.min(0.2, depth * 0.004);
+        p.px = p.x - (p.x - p.px) * drag;
+        p.py = p.y - (p.y - p.py) * drag;
         if (p.y > FIELD.height + 80) p.y = FIELD.height + 80;
       }
       // Harbour walls keep the sandbox fair when things get chaotic.

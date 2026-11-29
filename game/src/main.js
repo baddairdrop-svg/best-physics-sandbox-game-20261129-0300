@@ -77,6 +77,13 @@ function runGame() {
     } else if (button.id === 'toggle-slow') {
       world.state.slowMo = !world.state.slowMo;
       world.state.message = world.state.slowMo ? 'Slow motion: time runs at 0.25x. L restores full speed.' : 'Full speed.';
+    } else if (button.id === 'step-once') {
+      world.stepOnce();
+      world.state.message = 'Stepped one frame.';
+    } else if (button.id === 'save-build') {
+      world.saveConstruction();
+    } else if (button.id === 'load-build') {
+      world.loadConstruction();
     } else if (button.id === 'undo') {
       world.undo();
     } else if (button.id === 'redo') {
@@ -88,7 +95,9 @@ function runGame() {
     }
   }
 
-  function yardClick(x, y) {
+  let panLast = null;
+
+  function yardClick(x, y, shift = false) {
     audio.unlock();
     const st = world.state;
     if (x < PANEL_W + 6 || y < TOP_H + 28) return;
@@ -96,6 +105,7 @@ function runGame() {
       const body = world.place(st.selectedPart, snap(x), snap(y), st.placeAngle);
       if (body) {
         audio.place();
+        st.selectedBodyId = body.id;
         st.message = `${st.selectedPart} placed. ${st.bodies.length} parts in the yard.`;
       }
     } else if (st.selectedTool === 'grab') {
@@ -104,8 +114,17 @@ function runGame() {
         st.grab = pid;
         st.grabX = x;
         st.grabY = y;
+        world.selectAt(x, y);
         st.message = 'Grabbed. Drag to move, flick to throw.';
+      } else {
+        // Dragging empty yard pans the camera.
+        panLast = { x, y };
+        st.selectedBodyId = -1;
       }
+    } else if (st.selectedTool === 'rotate') {
+      if (world.rotateAt(x, y, shift ? -1 : 1)) audio.click();
+    } else if (st.selectedTool === 'duplicate') {
+      if (world.duplicateAt(x, y)) audio.place();
     } else if (st.selectedTool === 'erase') {
       if (world.eraseAt(x, y)) audio.thud(0.4);
     } else {
@@ -120,15 +139,27 @@ function runGame() {
         if (world.state.grab >= 0) {
           world.state.grabX = action.x;
           world.state.grabY = action.y;
+        } else if (panLast) {
+          renderer.panBy(action.x - panLast.x, action.y - panLast.y);
+          panLast = { x: action.x, y: action.y };
         }
       } else if (action.type === 'pointer-down') {
         pointer = { x: action.x, y: action.y };
         const button = hitButton(action.x, action.y);
         if (button) handleButton(button);
         else if (action.button === 2) world.eraseAt(action.x, action.y);
-        else yardClick(action.x, action.y);
+        else yardClick(action.x, action.y, action.shift);
       } else if (action.type === 'pointer-up') {
         world.state.grab = -1;
+        panLast = null;
+      } else if (action.type === 'zoom') {
+        renderer.zoomBy(action.dir > 0 ? 1.12 : 1 / 1.12, action.x, action.y);
+      } else if (action.type === 'step-once') {
+        world.stepOnce();
+        world.state.message = 'Stepped one frame.';
+      } else if (action.type === 'toggle-follow') {
+        renderer.view.follow = !renderer.view.follow;
+        world.state.message = renderer.view.follow ? 'Camera follows the cargo. V releases it.' : 'Camera free. Drag empty yard to pan, wheel to zoom.';
       } else if (action.type === 'part') {
         world.state.selectedPart = action.id;
         world.state.selectedTool = 'build';
@@ -209,6 +240,21 @@ function runGame() {
       lastSplashAt = now;
     }
     if (events & EVENT_WIN) audio.win();
+    // Follow camera: keep the cargo centred while V is on.
+    if (renderer.view.follow) {
+      const cargo = world.cargoBody();
+      if (cargo) {
+        let cx = 0;
+        let cy = 0;
+        for (const id of cargo.particles) {
+          cx += world.physics.particles[id].x;
+          cy += world.physics.particles[id].y;
+        }
+        renderer.view.cx += (cx / cargo.particles.length - renderer.view.cx) * 0.08;
+        renderer.view.cy += (cy / cargo.particles.length - renderer.view.cy) * 0.08;
+        renderer.applyView();
+      }
+    }
     announce(world.state.message);
     renderer.draw(world, pointer);
   }

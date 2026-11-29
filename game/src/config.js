@@ -15,17 +15,21 @@ export const GRAVITY = 980;
 /** How far a placed part may drift before the world trims it (keeps the sim fair). */
 export const MAX_BODIES = 140;
 
-/** The eight spawnable parts, in toolbar order. Sizes are logical pixels.
+/** The twelve spawnable parts, in toolbar order. Sizes are logical pixels.
  *  cost is the budget price in mk, shown in the HUD as you build. */
 export const PARTS = [
-  { id: 'crate', name: 'Crate', key: '1', w: 44, h: 44, mass: 2.2, cost: 10, hint: 'Stackable wooden box' },
-  { id: 'plank', name: 'Plank', key: '2', w: 120, h: 14, mass: 1.4, cost: 15, hint: 'Long board for bridges' },
-  { id: 'beam', name: 'Beam', key: '3', w: 150, h: 16, mass: 4.5, cost: 30, hint: 'Heavy steel girder' },
-  { id: 'wheel', name: 'Wheel', key: '4', w: 34, h: 34, mass: 1.1, cost: 12, hint: 'Rolls; weld it to a cart' },
-  { id: 'ball', name: 'Ball', key: '5', w: 40, h: 40, mass: 6.0, cost: 20, hint: 'Wrecking ball' },
-  { id: 'barrel', name: 'TNT', key: '6', w: 34, h: 44, mass: 1.8, cost: 18, hint: 'Explodes; chains to neighbours' },
-  { id: 'rocket', name: 'Rocket', key: '7', w: 26, h: 58, mass: 1.6, cost: 35, hint: 'Thrusts along its nose' },
-  { id: 'balloon', name: 'Balloon', key: '8', w: 38, h: 48, mass: 0.35, cost: 22, hint: 'Lifts what it is tied to' },
+  { id: 'crate', name: 'Crate', key: '1', w: 44, h: 44, mass: 2.2, cost: 10, hint: 'Stackable wooden box; floats' },
+  { id: 'metalcrate', name: 'Steel Box', key: '2', w: 44, h: 44, mass: 6.0, cost: 24, hint: 'Heavy metal crate; sinks' },
+  { id: 'plank', name: 'Plank', key: '3', w: 120, h: 14, mass: 1.4, cost: 15, hint: 'Long board for bridges' },
+  { id: 'beam', name: 'Beam', key: '4', w: 150, h: 16, mass: 4.5, cost: 30, hint: 'Heavy steel girder' },
+  { id: 'wheel', name: 'Wheel', key: '5', w: 34, h: 34, mass: 1.1, cost: 12, hint: 'Rolls; weld it to a cart' },
+  { id: 'motor', name: 'Motor', key: '6', w: 36, h: 36, mass: 1.4, cost: 32, hint: 'Driven wheel; R sets direction' },
+  { id: 'ball', name: 'Ball', key: '7', w: 40, h: 40, mass: 6.0, cost: 20, hint: 'Wrecking ball' },
+  { id: 'bouncy', name: 'Bounce', key: '8', w: 36, h: 36, mass: 0.8, cost: 14, hint: 'Very bouncy ball; floats' },
+  { id: 'barrel', name: 'TNT', key: '9', w: 34, h: 44, mass: 1.8, cost: 18, hint: 'Explodes; chains to neighbours' },
+  { id: 'rocket', name: 'Rocket', key: '0', w: 26, h: 58, mass: 1.6, cost: 35, hint: 'Thrusts along its nose' },
+  { id: 'balloon', name: 'Balloon', key: '', w: 38, h: 48, mass: 0.35, cost: 22, hint: 'Lifts what it is tied to' },
+  { id: 'fan', name: 'Fan', key: '', w: 40, h: 52, mass: 5.0, cost: 28, hint: 'Blows wind in its facing direction' },
 ];
 
 /** Budget price of one part kind, in mk. */
@@ -33,17 +37,20 @@ export function partCost(kind) {
   return PARTS.find((p) => p.id === kind)?.cost ?? 10;
 }
 
-/** The six tools, in toolbar order after the parts. */
+/** The nine tools, in toolbar order after the parts. */
 export const TOOLS = [
   { id: 'build', name: 'Build', key: 'B', hint: 'Click to place the selected part' },
-  { id: 'grab', name: 'Grab', key: 'G', hint: 'Drag parts; flick to throw' },
-  { id: 'weld', name: 'Weld', key: 'W', hint: 'Click two parts to weld them rigid' },
+  { id: 'grab', name: 'Grab', key: 'G', hint: 'Drag parts; flick to throw; drag empty yard to pan' },
+  { id: 'weld', name: 'Weld', key: 'W', hint: 'Click two parts to weld them rigid (angle locked)' },
+  { id: 'hinge', name: 'Hinge', key: 'H', hint: 'Click two parts to hinge them (free rotation)' },
   { id: 'rope', name: 'Rope', key: 'T', hint: 'Click two parts to tie a rope' },
   { id: 'spring', name: 'Spring', key: 'Y', hint: 'Click two parts to fit a spring' },
+  { id: 'rotate', name: 'Rotate', key: 'O', hint: 'Click a part to rotate it 15 degrees' },
+  { id: 'duplicate', name: 'Copy', key: 'K', hint: 'Click a part to duplicate it' },
   { id: 'erase', name: 'Erase', key: 'X', hint: 'Click a part to remove it' },
 ];
 
-/** Six scored challenges plus free build. Each check lives in world.js. */
+/** Nine scored challenges plus free build. Each check lives in world.js. */
 export const CHALLENGES = [
   { id: 'bridge', name: 'Bridge the Channel', goal: 'Lay a deck across the gap so the crate can rest on it' },
   { id: 'topple', name: 'Topple the Silo', goal: 'Knock every silo crate below the pier line' },
@@ -51,6 +58,9 @@ export const CHALLENGES = [
   { id: 'lift', name: 'Balloon Lift', goal: 'Lift the cargo crate above the harbour line' },
   { id: 'stack', name: 'Crane Stack Five', goal: 'Stack five crates high on the marked pad' },
   { id: 'chain', name: 'Demolition Chain', goal: 'Set off three TNT barrels in one chain' },
+  { id: 'cranecargo', name: 'Cargo Crane', goal: 'Crane the cargo crate into the green zone (A/D, arrows, F)' },
+  { id: 'floatcargo', name: 'Floating Cargo', goal: 'Float the cargo across the channel into the green zone' },
+  { id: 'launcher', name: 'Mechanical Launcher', goal: 'Launch the wrecking ball into the green zone' },
 ];
 
 /** Harbour-at-dusk palette. Materials carry their own colours in render.js. */

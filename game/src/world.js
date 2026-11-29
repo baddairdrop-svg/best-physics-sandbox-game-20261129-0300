@@ -4,8 +4,8 @@
 // undo/redo history and the comic impact words. step() advances one fixed
 // step; input.js feeds it clicks and keys, render.js paints it.
 import { CHALLENGES, FIELD, MAX_BODIES, SAVE_KEY, STEP, partCost } from './config.js';
-import { LINK_RIGID, LINK_ROPE, LINK_SPRING, createPhysics } from './physics.js';
-import { bodyCentre, spawnPart } from './parts.js';
+import { LINK_HINGE, LINK_RIGID, LINK_ROPE, LINK_SPRING, createPhysics } from './physics.js';
+import { bodyAngle, bodyCentre, spawnPart } from './parts.js';
 
 export const EVENT_BOOM = 1;
 export const EVENT_SPLASH = 2;
@@ -17,7 +17,9 @@ export const DELIVERY_ZONE = { x: 820, y: FIELD.pierY - 96, w: 170, h: 96 };
 export const STACK_PAD = { x: 170, y: FIELD.pierY - 8, w: 170, h: 8 };
 export const HARBOUR_LINE_Y = 318;
 
-const PARS = { bridge: 6, topple: 4, rocketcart: 7, lift: 5, stack: 8, chain: 5 };
+const PARS = { bridge: 6, topple: 4, rocketcart: 7, lift: 5, stack: 8, chain: 5, cranecargo: 2, floatcargo: 4, launcher: 5 };
+
+const BUILD_SAVE_KEY = 'chaosengine.build.v1';
 
 export function createWorld(random) {
   const physics = createPhysics();
@@ -45,6 +47,7 @@ export function createWorld(random) {
     holdTimer: 0,
     won: false,
     message: 'Build anything. Pick a part, click the yard to place it.',
+    selectedBodyId: -1,
     linkFirst: -1,
     grab: -1,
     grabX: 0,
@@ -202,17 +205,129 @@ export function createWorld(random) {
       return true;
     }
     if (state.linkFirst === pid) { state.linkFirst = -1; return false; }
-    const kind = state.selectedTool === 'rope' ? LINK_ROPE : state.selectedTool === 'spring' ? LINK_SPRING : LINK_RIGID;
+    const tool = state.selectedTool;
+    const kind = tool === 'rope' ? LINK_ROPE : tool === 'spring' ? LINK_SPRING : tool === 'hinge' ? LINK_HINGE : LINK_RIGID;
     const a = physics.particles[state.linkFirst];
     const b = physics.particles[pid];
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
     const rest = kind === LINK_ROPE ? dist + 24 : kind === LINK_SPRING ? Math.max(36, dist * 0.7) : dist;
     pushHistory();
     physics.addLinkBetween(state.linkFirst, pid, kind, rest);
+    if (tool === 'weld') {
+      // A weld locks the angle too: a second link to another particle of
+      // the same body triangulates the joint. A hinge stays a single link.
+      const owner = state.bodies.find((bd) => bd.particles.includes(pid));
+      if (owner && owner.particles.length > 1) {
+        let best = -1;
+        let bestSq = Infinity;
+        for (const id of owner.particles) {
+          if (id === pid) continue;
+          const p = physics.particles[id];
+          const sq = (p.x - a.x) ** 2 + (p.y - a.y) ** 2;
+          if (sq < bestSq) { bestSq = sq; best = id; }
+        }
+        if (best >= 0) physics.addLinkBetween(state.linkFirst, best, LINK_RIGID);
+      }
+    }
     burst('spark', b.x, b.y, 6, 70, 0.35, 3);
     state.linkFirst = -1;
-    state.message = kind === LINK_ROPE ? 'Rope tied.' : kind === LINK_SPRING ? 'Spring fitted.' : 'Welded rigid.';
+    state.message = tool === 'rope' ? 'Rope tied.' : tool === 'spring' ? 'Spring fitted.' : tool === 'hinge' ? 'Hinged: free to rotate.' : 'Welded rigid: angle locked.';
     return true;
+  }
+
+  /** Rotate the body under (x, y) by 15 degrees around its centre. */
+  function rotateAt(x, y, dir = 1) {
+    const hit = bodyAt(x, y, 52);
+    if (!hit) return false;
+    pushHistory();
+    const c = bodyCentre(physics, hit.body);
+    const angle = dir * (Math.PI / 12);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    for (const id of hit.body.particles) {
+      const p = physics.particles[id];
+      const dx = p.x - c.x;
+      const dy = p.y - c.y;
+      p.x = c.x + dx * cos - dy * sin;
+      p.y = c.y + dx * sin + dy * cos;
+      p.px = p.x; p.py = p.y;
+    }
+    if (hit.body.kind === 'motor' || hit.body.kind === 'fan') {
+      hit.body.dir = Math.cos(bodyAngle(physics, hit.body)) >= 0 ? 1 : -1;
+    }
+    state.selectedBodyId = hit.body.id;
+    state.message = `${hit.body.kind} rotated.`;
+    return true;
+  }
+
+  /** Duplicate the body under (x, y), offset up-right, same facing. */
+  function duplicateAt(x, y) {
+    const hit = bodyAt(x, y, 52);
+    if (!hit) return null;
+    const c = bodyCentre(physics, hit.body);
+    const copy = place(hit.body.kind, c.x + 34, c.y - 34, bodyAngle(physics, hit.body));
+    if (copy) {
+      state.selectedBodyId = copy.id;
+      state.message = `${hit.body.kind} duplicated.`;
+    }
+    return copy;
+  }
+
+  /** Select the body under (x, y) and describe it in the message strip. */
+  function selectAt(x, y) {
+    const hit = bodyAt(x, y, 52);
+    if (!hit) { state.selectedBodyId = -1; return null; }
+    const body = hit.body;
+    state.selectedBodyId = body.id;
+    let speed = 0;
+    for (const id of body.particles) {
+      const p = physics.particles[id];
+      speed = Math.max(speed, Math.hypot(p.x - p.px, p.y - p.py) / STEP);
+    }
+    const mass = body.particles.reduce((sum, id) => sum + (physics.particles[id].invMass > 0 ? 1 / physics.particles[id].invMass : 0), 0);
+    state.message = `${body.kind} · mass ${mass.toFixed(1)} · speed ${Math.round(speed)} px/s · ${body.particles.length} joints`;
+    return body;
+  }
+
+  /** Save the whole construction (snapshot + challenge) to this browser. */
+  function saveConstruction() {
+    try {
+      window.localStorage.setItem(BUILD_SAVE_KEY, JSON.stringify({ challengeId: state.challengeId, snap: snapshot() }));
+      state.message = 'Construction saved in this browser.';
+      return true;
+    } catch {
+      state.message = 'Save failed: browser storage is off.';
+      return false;
+    }
+  }
+
+  /** Load the saved construction, replacing the yard. */
+  function loadConstruction() {
+    try {
+      const raw = window.localStorage.getItem(BUILD_SAVE_KEY);
+      if (!raw) { state.message = 'No saved construction yet. Save one first.'; return false; }
+      const data = JSON.parse(raw);
+      pushHistory();
+      state.challengeId = data.challengeId ?? 'free';
+      restore(data.snap);
+      state.message = 'Construction loaded.';
+      return true;
+    } catch {
+      state.message = 'Load failed: the saved construction is unreadable.';
+      return false;
+    }
+  }
+
+  /** Advance exactly one fixed step even while paused or in build mode. */
+  function stepOnce() {
+    const wasPaused = state.paused;
+    const wasBuild = state.buildMode;
+    state.paused = false;
+    state.buildMode = false;
+    const events = step(STEP);
+    state.paused = wasPaused;
+    state.buildMode = wasBuild;
+    return events;
   }
 
   function igniteBarrel(body, delay = 0.12) {
@@ -303,8 +418,18 @@ export function createWorld(random) {
       }
       place('barrel', 1005, ground - 23, 0, { free: true });
     }
-    if (challengeId === 'bridge' || challengeId === 'rocketcart' || challengeId === 'lift') {
+    if (challengeId === 'bridge' || challengeId === 'rocketcart' || challengeId === 'lift' || challengeId === 'cranecargo') {
       place('crate', 240, ground - 23, 0, { free: true, cargo: true });
+    }
+    if (challengeId === 'floatcargo') {
+      // Cargo starts floating in the channel; sail it to the green zone.
+      place('crate', 640, FIELD.waterY - 10, 0, { free: true, cargo: true });
+      place('plank', 640, FIELD.waterY + 6, 0, { free: true });
+    }
+    if (challengeId === 'launcher') {
+      place('ball', 300, ground - 21, 0, { free: true });
+      place('plank', 380, ground - 40, -0.18, { free: true });
+      place('crate', 300, ground - 66, 0, { free: true });
     }
     if (challengeId === 'chain') {
       place('barrel', 420, ground - 23, 0, { free: true });
@@ -363,6 +488,15 @@ export function createWorld(random) {
       done = inPad.length >= 5 && highest < FIELD.pierY - 5 * 44 + 46;
     } else if (state.challengeId === 'chain') {
       done = state.chainNow >= 3 || state.chainBest >= 3 && state.chainTimer > 0;
+    } else if ((state.challengeId === 'cranecargo' || state.challengeId === 'floatcargo') && cargo) {
+      const c = bodyCentre(physics, cargo);
+      done = c.x > DELIVERY_ZONE.x && c.x < DELIVERY_ZONE.x + DELIVERY_ZONE.w && c.y > DELIVERY_ZONE.y - 30 && c.y < FIELD.pierY + 6;
+    } else if (state.challengeId === 'launcher') {
+      const ball = state.bodies.find((b) => b.kind === 'ball');
+      if (ball) {
+        const c = bodyCentre(physics, ball);
+        done = c.x > DELIVERY_ZONE.x && c.x < DELIVERY_ZONE.x + DELIVERY_ZONE.w && c.y > DELIVERY_ZONE.y - 30 && c.y < FIELD.pierY + 6;
+      }
     }
     if (done) {
       state.won = true;
@@ -387,8 +521,25 @@ export function createWorld(random) {
     }
     if (!state.paused && !state.buildMode) {
       // Balloons lift, rockets thrust along their nose, barrels cook off.
+      // Motors drive along the ground; fans blow a cone of wind.
       for (const body of [...state.bodies]) {
-        if (body.kind === 'balloon') {
+        if (body.kind === 'motor') {
+          const p = physics.particles[body.particles[0]];
+          if (p && p.contact > 0) physics.applyImpulse(body.particles[0], (body.dir ?? 1) * 950 * dt, 0);
+        } else if (body.kind === 'fan') {
+          const c = bodyCentre(physics, body);
+          const dir = body.dir ?? 1;
+          for (let i = 0; i < physics.particles.length; i += 1) {
+            if (body.particles.includes(i)) continue;
+            const p = physics.particles[i];
+            const dx = (p.x - c.x) * dir;
+            const dy = p.y - c.y;
+            if (dx > 10 && dx < 240 && Math.abs(dy) < 70) {
+              physics.applyImpulse(i, dir * 520 * dt * (1 - dx / 260), 0);
+            }
+          }
+          if (random() < 0.35) addEffect('smoke', c.x + dir * 24, c.y, dir * 160, (random() - 0.5) * 40, 0.5, 4);
+        } else if (body.kind === 'balloon') {
           physics.applyImpulse(body.particles[0], 0, -1150 * dt * 60 * 0.016);
         } else if (body.kind === 'rocket' && body.fuel > 0) {
           body.fuel -= dt;
@@ -472,5 +623,6 @@ export function createWorld(random) {
     state, physics,
     place, eraseAt, linkAt, bodyAt, toggleCraneHook, detachCrane,
     resetScene, step, igniteBarrel, cargoBody, undo, redo,
+    rotateAt, duplicateAt, selectAt, saveConstruction, loadConstruction, stepOnce,
   };
 }

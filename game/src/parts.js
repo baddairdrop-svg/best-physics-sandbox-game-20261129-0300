@@ -69,6 +69,10 @@ export function spawnPart(physics, kind, x, y, angle = 0, options = {}) {
     body.w = 44; body.h = 44;
     const made = makeBox(physics, x, y, 44, 44, angle, 2.2, 3, 0.86);
     body.particles = made.ids; body.links = made.links;
+  } else if (kind === 'metalcrate') {
+    body.w = 44; body.h = 44;
+    const made = makeBox(physics, x, y, 44, 44, angle, 6.0, 3, 0.7);
+    body.particles = made.ids; body.links = made.links;
   } else if (kind === 'plank') {
     body.w = 120; body.h = 14;
     const made = makeBar(physics, x, y, 120, 14, angle, 1.4);
@@ -102,7 +106,26 @@ export function spawnPart(physics, kind, x, y, angle = 0, options = {}) {
   } else if (kind === 'balloon') {
     body.w = 38; body.h = 48;
     body.particles = [physics.addParticle(x, y, 18, 0.35, { friction: 0.5, restitution: 0.4 })];
+  } else if (kind === 'bouncy') {
+    body.w = 36; body.h = 36;
+    body.particles = [physics.addParticle(x, y, 18, 0.8, { friction: 0.4, restitution: 0.85 })];
+  } else if (kind === 'motor') {
+    body.w = 36; body.h = 36;
+    body.dir = Math.cos(angle) >= 0 ? 1 : -1;
+    body.particles = [physics.addParticle(x, y, 17, 1.4, { friction: 0.9, restitution: 0.15 })];
+  } else if (kind === 'fan') {
+    body.w = 40; body.h = 52;
+    body.dir = Math.cos(angle) >= 0 ? 1 : -1;
+    const top = rotated(0, -14, angle);
+    const bot = rotated(0, 14, angle);
+    const a = physics.addParticle(x + top[0], y + top[1], 12, 2.5, { friction: 0.9 });
+    const b = physics.addParticle(x + bot[0], y + bot[1], 12, 2.5, { friction: 0.9 });
+    body.particles = [a, b];
+    body.links = [physics.addConstraint(a, b, LINK_RIGID)];
   }
+  // Density drives buoyancy in physics.js: light parts float high, steel sinks.
+  const DENSITY = { crate: 0.6, metalcrate: 2.2, plank: 0.5, beam: 1.8, wheel: 1.2, motor: 1.4, ball: 2.5, bouncy: 0.4, barrel: 0.9, rocket: 0.8, balloon: 0.1, fan: 1.5 };
+  for (const id of body.particles) physics.particles[id].density = DENSITY[kind] ?? 1;
   for (let i = 0; i < body.particles.length; i += 1) {
     for (let j = i + 1; j < body.particles.length; j += 1) {
       physics.excludePair(body.particles[i], body.particles[j]);
@@ -128,7 +151,7 @@ export function bodyAngle(physics, body) {
   if (body.particles.length < 2) return 0;
   const a = physics.particles[body.particles[0]];
   const b = physics.particles[body.particles[1]];
-  if (body.kind === 'crate') {
+  if (body.kind === 'crate' || body.kind === 'metalcrate') {
     return Math.atan2(b.y - a.y, b.x - a.x);
   }
   if (body.kind === 'plank' || body.kind === 'beam') {
