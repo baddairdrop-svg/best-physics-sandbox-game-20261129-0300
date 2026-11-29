@@ -15,20 +15,31 @@ export function toolbarButtons() {
   const buttons = [];
   let y = TOP_H + 28;
   for (const part of PARTS) {
-    buttons.push({ kind: 'part', id: part.id, label: part.name, key: part.key, x: 8, y, w: PANEL_W - 16, h: 30 });
-    y += 33;
+    buttons.push({ kind: 'part', id: part.id, label: part.name, key: part.key, x: 8, y, w: PANEL_W - 16, h: 27 });
+    y += 29;
   }
-  y += 20;
+  y += 18;
   for (const tool of TOOLS) {
-    buttons.push({ kind: 'tool', id: tool.id, label: tool.name, key: tool.key, x: 8, y, w: PANEL_W - 16, h: 28 });
-    y += 31;
+    buttons.push({ kind: 'tool', id: tool.id, label: tool.name, key: tool.key, x: 8, y, w: PANEL_W - 16, h: 25 });
+    y += 27;
   }
-  y += 8;
-  buttons.push({ kind: 'action', id: 'toggle-play', label: 'Play/Pause', key: 'Spc', x: 8, y, w: PANEL_W - 16, h: 28 });
-  y += 31;
-  buttons.push({ kind: 'action', id: 'reset-scene', label: 'Reset Yard', key: 'C', x: 8, y, w: PANEL_W - 16, h: 28 });
-  y += 31;
-  buttons.push({ kind: 'action', id: 'next-challenge', label: 'Next Task', key: 'N', x: 8, y, w: PANEL_W - 16, h: 28 });
+  y += 6;
+  // Actions in two columns so Play, Slow-Mo, Undo, Redo, Reset and Next fit.
+  const actions = [
+    { id: 'toggle-play', label: 'Play', key: 'Spc' },
+    { id: 'toggle-slow', label: 'Slow-Mo', key: 'L' },
+    { id: 'undo', label: 'Undo', key: 'Z' },
+    { id: 'redo', label: 'Redo', key: '⇧Z' },
+    { id: 'reset-scene', label: 'Reset', key: 'C' },
+    { id: 'next-challenge', label: 'Next', key: 'N' },
+  ];
+  const halfW = (PANEL_W - 20) / 2;
+  actions.forEach((action, i) => {
+    buttons.push({
+      kind: 'action', id: action.id, label: action.label, key: action.key,
+      x: 8 + (i % 2) * (halfW + 4), y: y + Math.floor(i / 2) * 28, w: halfW, h: 25,
+    });
+  });
   return buttons;
 }
 
@@ -343,17 +354,26 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Stress colour for a rigid link: green idle, yellow loaded, red near snap. */
+  function stressColor(strain) {
+    if (strain < 0.92) return '#7dd87d';
+    if (strain < 1.08) return '#cfe07a';
+    if (strain < 1.22) return '#ffd23e';
+    return '#ff6b5e';
+  }
+
   function drawLinks(world) {
     const physics = world.physics;
-    for (const link of physics.constraints) {
-      if (link.broken) continue;
+    // Links inside one body are its rigging, not player construction: skip.
+    const internal = new Set();
+    for (const body of world.state.bodies) for (const id of body.links) internal.add(id);
+    physics.constraints.forEach((link, index) => {
+      if (link.broken || internal.has(index)) return;
       const a = physics.particles[link.a];
       const b = physics.particles[link.b];
-      if (!a || !b) continue;
-      // Skip the invisible rigging inside single bodies (short links).
+      if (!a || !b) return;
       const dist = Math.hypot(b.x - a.x, b.y - a.y);
       const isCraneRope = link.a === world.state.crane.anchor || link.b === world.state.crane.anchor;
-      if (!isCraneRope && dist < 52 && link.kind !== LINK_ROPE && link.kind !== LINK_SPRING) continue;
       if (link.kind === LINK_SPRING) {
         ctx.strokeStyle = '#ffd23e';
         ctx.lineWidth = 2.5;
@@ -375,8 +395,9 @@ export function createRenderer(canvas) {
         ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + sag, b.x, b.y);
         ctx.stroke();
       } else {
-        ctx.strokeStyle = 'rgba(230,238,248,0.85)';
-        ctx.lineWidth = 3;
+        // Welds are tinted by stress so a failing bridge warns before it snaps.
+        ctx.strokeStyle = stressColor(link.rest > 0 ? dist / link.rest : 1);
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
@@ -385,6 +406,23 @@ export function createRenderer(canvas) {
         ctx.beginPath(); ctx.arc(a.x, a.y, 3.5, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2); ctx.fill();
       }
+    });
+  }
+
+  function drawWords(world) {
+    for (const w of world.state.words) {
+      const t = Math.max(0, w.life / w.maxLife);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, t * 1.6);
+      ctx.font = `900 ${w.text === 'BOOM!' ? 34 : 24}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(20,12,4,0.85)';
+      ctx.strokeText(w.text, w.x, w.y);
+      ctx.fillStyle = w.text === 'BOOM!' ? '#ffb347' : '#ffe9c4';
+      ctx.fillText(w.text, w.x, w.y);
+      ctx.restore();
     }
   }
 
@@ -467,11 +505,13 @@ export function createRenderer(canvas) {
     ctx.beginPath(); ctx.moveTo(PANEL_W, TOP_H); ctx.lineTo(PANEL_W, FIELD.height); ctx.stroke();
     text('PARTS', PANEL_W / 2, TOP_H + 15, 13, PALETTE.accent, 'center');
     const buttons = toolbarButtons();
-    const toolLabelY = TOP_H + 28 + PARTS.length * 33 + 10;
+    const toolLabelY = TOP_H + 28 + PARTS.length * 29 + 9;
     text('TOOLS', PANEL_W / 2, toolLabelY, 13, PALETTE.accent, 'center');
     for (const b of buttons) {
       const active = (b.kind === 'part' && st.selectedPart === b.id && st.selectedTool === 'build')
-        || (b.kind === 'tool' && st.selectedTool === b.id);
+        || (b.kind === 'tool' && st.selectedTool === b.id)
+        || (b.id === 'toggle-slow' && st.slowMo)
+        || (b.id === 'toggle-play' && st.buildMode);
       ctx.fillStyle = active ? '#e8a33d' : '#1d2f52';
       roundRect(b.x, b.y, b.w, b.h, 7);
       ctx.fill();
@@ -481,9 +521,17 @@ export function createRenderer(canvas) {
       text(b.label, b.x + 10, b.y + b.h / 2, 13, active ? '#2a1a05' : PALETTE.text, 'left');
       text(b.key, b.x + b.w - 8, b.y + b.h / 2, 11, active ? '#5c3d10' : PALETTE.muted, 'right');
     }
-    const footY = FIELD.height - 30;
-    text(`Grav ${st.gravityScale.toFixed(2)}x  Wind ${st.wind >= 0 ? '+' : ''}${Math.round(st.wind)}`, PANEL_W / 2, footY, 11, PALETTE.muted, 'center');
-    text(st.buildMode ? 'BUILD: physics held' : st.paused ? 'PAUSED' : 'PLAYING', PANEL_W / 2, footY + 15, 11, st.buildMode || st.paused ? PALETTE.accent : PALETTE.good, 'center');
+    const footY = FIELD.height - 44;
+    // Stress legend: the same green-to-red scale the welds are tinted with.
+    const grad = ctx.createLinearGradient(14, 0, PANEL_W - 14, 0);
+    grad.addColorStop(0, '#7dd87d');
+    grad.addColorStop(0.55, '#ffd23e');
+    grad.addColorStop(1, '#ff6b5e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(14, footY - 16, PANEL_W - 28, 6);
+    text('Stress: idle → snaps', PANEL_W / 2, footY - 26, 10, PALETTE.muted, 'center');
+    text(`Grav ${st.gravityScale.toFixed(2)}x  Wind ${st.wind >= 0 ? '+' : ''}${Math.round(st.wind)}`, PANEL_W / 2, footY + 2, 11, PALETTE.muted, 'center');
+    text(st.buildMode ? 'BUILD: physics held' : st.paused ? 'PAUSED' : st.slowMo ? 'SLOW-MO 0.25x' : 'PLAYING', PANEL_W / 2, footY + 17, 11, st.buildMode || st.paused || st.slowMo ? PALETTE.accent : PALETTE.good, 'center');
   }
 
   function drawHud(world) {
@@ -492,16 +540,16 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, FIELD.width, TOP_H);
     ctx.fillStyle = PALETTE.accent;
     ctx.fillRect(0, TOP_H - 3, FIELD.width, 3);
-    text('HARBOURWORKS', 14, 20, 21, PALETTE.text, 'left');
-    text('Build · Lift · Topple', 14, 42, 12, PALETTE.muted, 'left');
+    text('CHAOS ENGINE', 14, 20, 21, PALETTE.text, 'left');
+    text('Physics Playground', 14, 42, 12, PALETTE.muted, 'left');
     const challenge = CHALLENGES.find((c) => c.id === st.challengeId);
     const title = challenge ? challenge.name : 'Free Build';
     const stars = challenge ? (st.stars[challenge.id] ?? 0) : 0;
     text(title, 250, 20, 16, PALETTE.accent, 'left');
     text(challenge ? challenge.goal : 'No score, no timer — just build.', 250, 42, 12, PALETTE.muted, 'left');
     if (challenge) text('★★★'.slice(0, stars) + '☆☆☆'.slice(0, 3 - stars), 560, 20, 16, '#ffd23e', 'left');
-    text(`Parts ${st.bodies.length} · Used ${st.partsUsed} · Chain best ${st.chainBest}`, 760, 20, 13, PALETTE.text, 'left');
-    text(`${Math.round(st.fps)} FPS · Space play/pause · R rotate · N next`, 760, 42, 12, PALETTE.muted, 'left');
+    text(`Parts ${st.bodies.length} · Budget ${st.spent} mk · Chain best ${st.chainBest}`, 760, 20, 13, PALETTE.text, 'left');
+    text(`${Math.round(st.fps)} FPS · Space play · L slow-mo · Z undo · N next`, 760, 42, 12, PALETTE.muted, 'left');
     // Message strip under the top bar, clear of the yard.
     ctx.fillStyle = 'rgba(10,18,36,0.78)';
     ctx.fillRect(PANEL_W, TOP_H, FIELD.width - PANEL_W, 26);
@@ -529,6 +577,7 @@ export function createRenderer(canvas) {
     for (const body of world.state.bodies) drawBody(world, body);
     drawCrane(world);
     drawEffects(world);
+    drawWords(world);
     drawGhost(world, pointer);
     drawToolbar(world);
     drawHud(world);

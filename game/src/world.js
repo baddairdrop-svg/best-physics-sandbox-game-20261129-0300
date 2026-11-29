@@ -1,8 +1,9 @@
-// Harbourworks rules and state, with no drawing in it: the bodies in the
+// CHAOS ENGINE rules and state, with no drawing in it: the bodies in the
 // yard, the crane, the six challenges, explosions and their chain reactions,
-// rockets and balloons, scoring and the star save. step() advances one
-// fixed step; input.js feeds it clicks and keys, render.js paints it.
-import { CHALLENGES, FIELD, MAX_BODIES, SAVE_KEY, STEP } from './config.js';
+// rockets and balloons, scoring and the star save, plus slow motion, the
+// undo/redo history and the comic impact words. step() advances one fixed
+// step; input.js feeds it clicks and keys, render.js paints it.
+import { CHALLENGES, FIELD, MAX_BODIES, SAVE_KEY, STEP, partCost } from './config.js';
 import { LINK_RIGID, LINK_ROPE, LINK_SPRING, createPhysics } from './physics.js';
 import { bodyCentre, spawnPart } from './parts.js';
 
@@ -23,9 +24,12 @@ export function createWorld(random) {
   const state = {
     bodies: [],
     effects: [],
+    words: [],
     time: 0,
     paused: false,
     buildMode: false,
+    slowMo: false,
+    spent: 0,
     gravityScale: 1,
     wind: 0,
     selectedPart: 'crate',
@@ -77,6 +81,68 @@ export function createWorld(random) {
     if (state.effects.length > 420) state.effects.splice(0, state.effects.length - 420);
   }
 
+  /** Comic impact word ("BOOM!", "CRACK!") that rises and fades. */
+  function addWord(word, x, y) {
+    state.words.push({ text: word, x, y, life: 0.9, maxLife: 0.9 });
+    if (state.words.length > 6) state.words.splice(0, state.words.length - 6);
+  }
+
+  // --- Undo/redo history: whole-yard snapshots before each player edit. ---
+  const undoStack = [];
+  const redoStack = [];
+  const HISTORY_MAX = 40;
+
+  function snapshot() {
+    return JSON.stringify({
+      particles: physics.particles,
+      constraints: physics.constraints,
+      bodies: state.bodies,
+      partsUsed: state.partsUsed,
+      spent: state.spent,
+      crane: state.crane,
+      siloStart: state.siloStart,
+      won: state.won,
+    });
+  }
+
+  function restore(json) {
+    const data = JSON.parse(json);
+    physics.particles.length = 0;
+    physics.particles.push(...data.particles);
+    physics.constraints.length = 0;
+    physics.constraints.push(...data.constraints);
+    state.bodies = data.bodies;
+    state.partsUsed = data.partsUsed;
+    state.spent = data.spent;
+    state.crane = data.crane;
+    state.siloStart = data.siloStart;
+    state.won = data.won;
+    state.linkFirst = -1;
+    state.grab = -1;
+  }
+
+  function pushHistory() {
+    undoStack.push(snapshot());
+    if (undoStack.length > HISTORY_MAX) undoStack.splice(0, undoStack.length - HISTORY_MAX);
+    redoStack.length = 0;
+  }
+
+  function undo() {
+    if (undoStack.length === 0) { state.message = 'Nothing to undo.'; return false; }
+    redoStack.push(snapshot());
+    restore(undoStack.pop());
+    state.message = 'Undone. Shift+Z redoes.';
+    return true;
+  }
+
+  function redo() {
+    if (redoStack.length === 0) { state.message = 'Nothing to redo.'; return false; }
+    undoStack.push(snapshot());
+    restore(redoStack.pop());
+    state.message = 'Redone.';
+    return true;
+  }
+
   function burst(kind, x, y, count, speed, life, size) {
     for (let i = 0; i < count; i += 1) {
       const a = random() * Math.PI * 2;
@@ -90,9 +156,10 @@ export function createWorld(random) {
       state.message = 'The yard is full. Erase a part to make room.';
       return null;
     }
+    if (!options.free) pushHistory();
     const body = spawnPart(physics, kind, x, y, angle, { ...options, now: state.time });
     state.bodies.push(body);
-    if (!options.free) state.partsUsed += 1;
+    if (!options.free) { state.partsUsed += 1; state.spent += partCost(kind); }
     return body;
   }
 
@@ -118,6 +185,7 @@ export function createWorld(random) {
   function eraseAt(x, y) {
     const hit = bodyAt(x, y, 52);
     if (!hit) return false;
+    pushHistory();
     const c = bodyCentre(physics, hit.body);
     burst('dust', c.x, c.y, 8, 60, 0.5, 5);
     removeBody(hit.body);
@@ -139,6 +207,7 @@ export function createWorld(random) {
     const b = physics.particles[pid];
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
     const rest = kind === LINK_ROPE ? dist + 24 : kind === LINK_SPRING ? Math.max(36, dist * 0.7) : dist;
+    pushHistory();
     physics.addLinkBetween(state.linkFirst, pid, kind, rest);
     burst('spark', b.x, b.y, 6, 70, 0.35, 3);
     state.linkFirst = -1;
@@ -154,6 +223,7 @@ export function createWorld(random) {
   function detonate(body, events) {
     const c = bodyCentre(physics, body);
     physics.explode(c.x, c.y, 150, 520);
+    addWord('BOOM!', c.x, c.y - 34);
     burst('fire', c.x, c.y, 22, 240, 0.55, 9);
     burst('smoke', c.x, c.y, 14, 90, 1.1, 10);
     burst('debris', c.x, c.y, 16, 300, 0.8, 4);
@@ -204,7 +274,11 @@ export function createWorld(random) {
     physics.clear();
     state.bodies = [];
     state.effects = [];
+    state.words = [];
     state.partsUsed = 0;
+    state.spent = 0;
+    undoStack.length = 0;
+    redoStack.length = 0;
     state.chainNow = 0;
     state.holdTimer = 0;
     state.won = false;
@@ -351,7 +425,17 @@ export function createWorld(random) {
       // Crane trolley follows its rail; the rope link does the rest.
       const anchor = physics.particles[state.crane.anchor];
       if (anchor) { anchor.x = state.crane.x; anchor.y = 104; anchor.px = anchor.x; anchor.py = anchor.y; }
+      const brokenBefore = physics.constraints.map((l) => l.broken);
       physics.step(dt, state.gravityScale, state.wind);
+      // A weld that just snapped earns a comic CRACK at its midpoint.
+      for (let i = 0; i < physics.constraints.length; i += 1) {
+        const link = physics.constraints[i];
+        if (link.broken && !brokenBefore[i] && link.kind === LINK_RIGID) {
+          const a = physics.particles[link.a];
+          const b = physics.particles[link.b];
+          if (a && b) addWord('CRACK!', (a.x + b.x) / 2, (a.y + b.y) / 2 - 18);
+        }
+      }
       // Splashes and landing dust give the impacts weight.
       for (const body of state.bodies) {
         for (const id of body.particles) {
@@ -363,6 +447,12 @@ export function createWorld(random) {
         }
       }
       events = checkChallenge(dt, events);
+    }
+    for (let i = state.words.length - 1; i >= 0; i -= 1) {
+      const w = state.words[i];
+      w.life -= dt;
+      w.y -= 26 * dt;
+      if (w.life <= 0) state.words.splice(i, 1);
     }
     for (let i = state.effects.length - 1; i >= 0; i -= 1) {
       const e = state.effects[i];
@@ -381,6 +471,6 @@ export function createWorld(random) {
   return {
     state, physics,
     place, eraseAt, linkAt, bodyAt, toggleCraneHook, detachCrane,
-    resetScene, step, igniteBarrel, cargoBody,
+    resetScene, step, igniteBarrel, cargoBody, undo, redo,
   };
 }

@@ -1,4 +1,4 @@
-// Harbourworks hand-in program (Node 22, standard library only): the game
+// CHAOS ENGINE hand-in program (Node 22, standard library only): the game
 // is this directory's game/ folder, plain static files a desktop browser
 // loads offline (game/index.html and its ES modules, no library and no
 // network request). This program copies game/ and screenshots/ to /output

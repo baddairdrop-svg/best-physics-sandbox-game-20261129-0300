@@ -61,7 +61,7 @@ function stageCover(world) {
     world.state.crane.attached = hanging.particles[0];
   }
   run(world, 0.7);
-  world.state.message = 'Harbourworks: bridge built, crane lifting, balloon aloft — now topple the silo!';
+  world.state.message = 'CHAOS ENGINE: bridge built, crane lifting, balloon aloft — now topple the silo!';
   return { pointer: { x: 80, y: 130 } };
 }
 

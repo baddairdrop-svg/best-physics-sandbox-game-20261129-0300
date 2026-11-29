@@ -30,6 +30,9 @@ export function createInput(canvas, toLogical) {
     else if (event.code === 'KeyC') push({ type: 'reset-scene' });
     else if (event.code === 'KeyN') push({ type: 'next-challenge' });
     else if (event.code === 'KeyM') push({ type: 'toggle-snap' });
+    else if (event.code === 'KeyL') push({ type: 'toggle-slow' });
+    else if (event.code === 'KeyZ') push({ type: event.shiftKey ? 'redo' : 'undo' });
+    else if (event.code === 'KeyU') push({ type: 'redo' });
     else if (event.code === 'Minus') push({ type: 'gravity', dir: -1 });
     else if (event.code === 'Equal') push({ type: 'gravity', dir: 1 });
     else if (event.code === 'Comma') push({ type: 'wind', dir: -1 });

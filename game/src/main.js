@@ -24,6 +24,7 @@ const world = createWorld(createRandom(seed));
 const renderer = createRenderer(canvas);
 const audio = createAudio();
 window.__harbour = { world, seed };
+window.__chaos = window.__harbour;
 
 function announce(message) {
   if (status && status.textContent !== message) status.textContent = message;
@@ -73,6 +74,13 @@ function runGame() {
     } else if (button.id === 'toggle-play') {
       world.state.buildMode = !world.state.buildMode;
       world.state.message = world.state.buildMode ? 'Build mode: physics held for precise placement.' : 'Playing: physics running.';
+    } else if (button.id === 'toggle-slow') {
+      world.state.slowMo = !world.state.slowMo;
+      world.state.message = world.state.slowMo ? 'Slow motion: time runs at 0.25x. L restores full speed.' : 'Full speed.';
+    } else if (button.id === 'undo') {
+      world.undo();
+    } else if (button.id === 'redo') {
+      world.redo();
     } else if (button.id === 'reset-scene') {
       world.resetScene(world.state.challengeId);
     } else if (button.id === 'next-challenge') {
@@ -146,6 +154,16 @@ function runGame() {
       } else if (action.type === 'toggle-snap') {
         world.state.snap = !world.state.snap;
         world.state.message = world.state.snap ? 'Grid snap on.' : 'Grid snap off.';
+      } else if (action.type === 'toggle-slow') {
+        world.state.slowMo = !world.state.slowMo;
+        world.state.message = world.state.slowMo ? 'Slow motion: time runs at 0.25x. L restores full speed.' : 'Full speed.';
+        audio.unlock();
+      } else if (action.type === 'undo') {
+        world.undo();
+        audio.unlock();
+      } else if (action.type === 'redo') {
+        world.redo();
+        audio.unlock();
       } else if (action.type === 'gravity') {
         world.state.gravityScale = Math.min(2, Math.max(0.2, world.state.gravityScale + action.dir * 0.25));
         world.state.message = `Gravity ${world.state.gravityScale.toFixed(2)}x.`;
@@ -161,16 +179,18 @@ function runGame() {
     const frameDt = Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
     if (frameDt > 0) world.state.fps = world.state.fps * 0.92 + (1 / Math.max(frameDt, 0.001)) * 0.08;
-    accumulator += frameDt;
     handleActions();
+    // Slow motion scales simulated time (and the crane) to a quarter speed.
+    const simDt = frameDt * (world.state.slowMo ? 0.25 : 1);
+    accumulator += simDt;
     // Crane travel and hoist from held keys, applied once per frame.
     const travel = input.craneTravel();
     const hoist = input.craneHoist();
     if (travel !== 0) {
-      world.state.crane.x = Math.min(FIELD.width - 40, Math.max(PANEL_W + 40, world.state.crane.x + travel * 280 * frameDt));
+      world.state.crane.x = Math.min(FIELD.width - 40, Math.max(PANEL_W + 40, world.state.crane.x + travel * 280 * simDt));
     }
     if (hoist !== 0) {
-      world.state.crane.rope = Math.min(420, Math.max(70, world.state.crane.rope + hoist * 220 * frameDt));
+      world.state.crane.rope = Math.min(420, Math.max(70, world.state.crane.rope + hoist * 220 * simDt));
       for (const link of world.physics.constraints) {
         if ((link.a === world.state.crane.anchor && link.b === world.state.crane.hook)
           || (link.b === world.state.crane.anchor && link.a === world.state.crane.hook)) {
@@ -197,7 +217,7 @@ function runGame() {
     if (document.hidden) world.state.paused = true;
   });
 
-  announce('Harbourworks. Pick a part, click the yard to build.');
+  announce('CHAOS ENGINE. Pick a part, click the yard to build.');
   requestAnimationFrame(frame);
 }
 

@@ -1,10 +1,10 @@
-# Harbourworks — Build, Lift, Topple
+# CHAOS ENGINE — Physics Playground
 
 ![make.fun bounty](https://make.fun/badge/best-physics-sandbox-game-20261129-0300.svg)
 ![rank](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/baddairdrop-svg/best-physics-sandbox-game-20261129-0300/rank.svg)
 ![reward](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/baddairdrop-svg/best-physics-sandbox-game-20261129-0300/reward.svg)
 
-Harbourworks is an original physics sandbox game for [make.fun's best physics sandbox game bounty](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300). It runs offline in a desktop browser from its own static files, with no build step and no network request. You are the yardmaster of a harbour at dusk: spawn crates, planks, steel beams, wheels, wrecking balls, TNT barrels, rockets and balloons; weld, rope and spring them into bridges, carts and towers; lift loads with the travelling crane; then watch your construction fly, float or come down in a chain of explosions.
+CHAOS ENGINE is an original physics sandbox game for [make.fun's best physics sandbox game bounty](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300). It runs offline in a desktop browser from its own static files, with no build step and no network request. You are the yardmaster of a harbour at dusk: spawn crates, planks, steel beams, wheels, wrecking balls, TNT barrels, rockets and balloons; weld, rope and spring them into bridges, carts and towers; lift loads with the travelling crane; then watch your construction fly, float or come down in a chain of explosions — in slow motion if you want to savour it.
 
 ## What it does
 
@@ -14,13 +14,14 @@ Harbourworks is an original physics sandbox game for [make.fun's best physics sa
 - **Six scored challenges** — Bridge the Channel, Topple the Silo, Rocket Cart to Pier, Balloon Lift, Crane Stack Five and Demolition Chain, each awarding up to three stars for an efficient build, plus a free-build yard with a starter rocket cart.
 - **A living harbour** — dusk sky, animated water with splashes and buoyancy, textured wood and steel, impact dust, rocket smoke and blast debris, and procedural sound (thuds, booms, splashes) with no audio files.
 - **Tunable physics** — gravity from 0.2x to 2x and wind both ways, changed live from the keyboard, so the same build can be tested on the Moon or in a gale.
+- **Slow motion, undo/redo and stress tint** — time drops to 0.25x at a keypress, every placement, link and erase can be undone and redone, welds glow green → yellow → red as their load grows (with a legend in the toolbar), snapped welds shout CRACK and blasts shout BOOM, and every part carries a budget price in mk that the HUD totals as you build.
 
 Stars and the best demolition chain are kept in the browser (localStorage when available).
 
 ## Controls
 
 - Mouse: pick a part or tool in the left toolbar, click the yard to place, drag to grab and throw, right-click to erase.
-- Keys 1–8 pick parts; B/G/W/T/Y/X pick tools; R/Q rotate the ghost; Space toggles Build/Play; P pauses; F hooks the crane; C resets the yard; N moves to the next challenge; M toggles grid snap; −/= change gravity; ,/. change wind.
+- Keys 1–8 pick parts; B/G/W/T/Y/X pick tools; R/Q rotate the ghost; Space toggles Build/Play; P pauses; L toggles slow motion; Z undoes (Shift+Z or U redoes); F hooks the crane; C resets the yard; N moves to the next challenge; M toggles grid snap; −/= change gravity; ,/. change wind.
 
 ## Run it
 

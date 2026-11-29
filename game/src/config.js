@@ -1,4 +1,4 @@
-// Harbourworks tuning: every number, colour and challenge in one place.
+// CHAOS ENGINE tuning: every number, colour and challenge in one place.
 // The playfield is a fixed 1280x720 logical harbour; the renderer scales it
 // to the window, so no rule below depends on the screen size.
 
@@ -15,17 +15,23 @@ export const GRAVITY = 980;
 /** How far a placed part may drift before the world trims it (keeps the sim fair). */
 export const MAX_BODIES = 140;
 
-/** The eight spawnable parts, in toolbar order. Sizes are logical pixels. */
+/** The eight spawnable parts, in toolbar order. Sizes are logical pixels.
+ *  cost is the budget price in mk, shown in the HUD as you build. */
 export const PARTS = [
-  { id: 'crate', name: 'Crate', key: '1', w: 44, h: 44, mass: 2.2, hint: 'Stackable wooden box' },
-  { id: 'plank', name: 'Plank', key: '2', w: 120, h: 14, mass: 1.4, hint: 'Long board for bridges' },
-  { id: 'beam', name: 'Beam', key: '3', w: 150, h: 16, mass: 4.5, hint: 'Heavy steel girder' },
-  { id: 'wheel', name: 'Wheel', key: '4', w: 34, h: 34, mass: 1.1, hint: 'Rolls; weld it to a cart' },
-  { id: 'ball', name: 'Ball', key: '5', w: 40, h: 40, mass: 6.0, hint: 'Wrecking ball' },
-  { id: 'barrel', name: 'TNT', key: '6', w: 34, h: 44, mass: 1.8, hint: 'Explodes; chains to neighbours' },
-  { id: 'rocket', name: 'Rocket', key: '7', w: 26, h: 58, mass: 1.6, hint: 'Thrusts along its nose' },
-  { id: 'balloon', name: 'Balloon', key: '8', w: 38, h: 48, mass: 0.35, hint: 'Lifts what it is tied to' },
+  { id: 'crate', name: 'Crate', key: '1', w: 44, h: 44, mass: 2.2, cost: 10, hint: 'Stackable wooden box' },
+  { id: 'plank', name: 'Plank', key: '2', w: 120, h: 14, mass: 1.4, cost: 15, hint: 'Long board for bridges' },
+  { id: 'beam', name: 'Beam', key: '3', w: 150, h: 16, mass: 4.5, cost: 30, hint: 'Heavy steel girder' },
+  { id: 'wheel', name: 'Wheel', key: '4', w: 34, h: 34, mass: 1.1, cost: 12, hint: 'Rolls; weld it to a cart' },
+  { id: 'ball', name: 'Ball', key: '5', w: 40, h: 40, mass: 6.0, cost: 20, hint: 'Wrecking ball' },
+  { id: 'barrel', name: 'TNT', key: '6', w: 34, h: 44, mass: 1.8, cost: 18, hint: 'Explodes; chains to neighbours' },
+  { id: 'rocket', name: 'Rocket', key: '7', w: 26, h: 58, mass: 1.6, cost: 35, hint: 'Thrusts along its nose' },
+  { id: 'balloon', name: 'Balloon', key: '8', w: 38, h: 48, mass: 0.35, cost: 22, hint: 'Lifts what it is tied to' },
 ];
+
+/** Budget price of one part kind, in mk. */
+export function partCost(kind) {
+  return PARTS.find((p) => p.id === kind)?.cost ?? 10;
+}
 
 /** The six tools, in toolbar order after the parts. */
 export const TOOLS = [
