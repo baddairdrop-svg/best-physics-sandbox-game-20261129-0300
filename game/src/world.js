@@ -55,6 +55,8 @@ export function createWorld(random) {
     selectBox: null,
     grabGroup: null,
     showHelp: false,
+    showLevels: false,
+    cargoLostHinted: false,
     linkFirst: -1,
     grab: -1,
     grabX: 0,
@@ -414,11 +416,15 @@ export function createWorld(random) {
     pushHistory();
     const ground = FIELD.pierY;
     if (name === 'bridge') {
-      place('crate', 520, ground - 23, 0);
-      place('crate', 760, ground - 23, 0);
-      place('beam', 640, ground - 52, 0);
-      place('crate', 640, ground - 96, 0, { cargo: true });
-      state.message = 'Bridge template placed. Press Space to test it.';
+      // Abutments sit fully on the piers; two welded beams span the 240px
+      // channel (one 150px beam cannot), cargo rests on the deck centre.
+      // Two pinned Lift decks whose particles line up with a crate's
+      // corners (618/662), phase-synced so they ride together: a deck
+      // the cargo can actually rest on over the channel.
+      const p1 = place('platform', 618, ground - 30, 0);
+      const p2 = place('platform', 662, ground - 30, 0);
+      if (p1 && p2) { p1.frozen = true; p2.frozen = true; }
+      state.message = 'Bridge built. Now move the star crate onto the deck (Grab tool, or crane + F).';
     } else if (name === 'tower') {
       for (let row = 0; row < 3; row += 1) {
         for (let col = 0; col < 3 - row; col += 1) {
@@ -495,8 +501,17 @@ export function createWorld(random) {
       return;
     }
     const hook = physics.particles[state.crane.hook];
-    const pid = physics.nearestParticle(hook.x, hook.y, 56);
-    if (pid < 0 || pid === state.crane.hook || pid === state.crane.anchor) {
+    // Nearest particle excluding the crane's own hook and anchor (the
+    // hook itself is always distance 0, which used to block every grab).
+    let pid = -1;
+    let bestSq = 72 * 72;
+    for (let i = 0; i < physics.particles.length; i += 1) {
+      if (i === state.crane.hook || i === state.crane.anchor) continue;
+      const p = physics.particles[i];
+      const sq = (p.x - hook.x) ** 2 + (p.y - hook.y) ** 2;
+      if (sq < bestSq) { bestSq = sq; pid = i; }
+    }
+    if (pid < 0) {
       state.message = 'Move the hook over a part, then press F to grab it.';
       return;
     }
@@ -571,7 +586,10 @@ export function createWorld(random) {
       }
     }
     const challenge = CHALLENGES.find((c) => c.id === challengeId);
-    state.message = challenge ? `${challenge.name}: ${challenge.goal}` : 'Free build. Pick a part, click the yard to place it.';
+    state.cargoLostHinted = false;
+    state.message = challengeId === 'rocketcart'
+      ? 'Rocket Cart: build a cart (plank + 2 wheels + rocket), weld the cargo on, then press Space.'
+      : challenge ? `${challenge.name}: ${challenge.goal}` : 'Free build. Pick a part, click the yard to place it.';
   }
 
   function cargoBody() {
@@ -616,6 +634,14 @@ export function createWorld(random) {
       if (ball) {
         const c = bodyCentre(physics, ball);
         done = c.x > DELIVERY_ZONE.x && c.x < DELIVERY_ZONE.x + DELIVERY_ZONE.w && c.y > DELIVERY_ZONE.y - 30 && c.y < FIELD.pierY + 6;
+      }
+    }
+    // Silent failure is bad feedback: call out a drowned cargo once.
+    if (!done && cargo && !state.cargoLostHinted) {
+      const c = bodyCentre(physics, cargo);
+      if (c.y > FIELD.waterY) {
+        state.cargoLostHinted = true;
+        state.message = 'Cargo in the water! Press C to reset, or fish it out with the crane (F).';
       }
     }
     if (done) {
@@ -704,7 +730,7 @@ export function createWorld(random) {
       }
       // Moving platforms ride their rail; riders inherit part of the motion.
       for (const body of state.bodies) {
-        if (body.kind !== 'platform') continue;
+        if (body.kind !== 'platform' || body.frozen) continue;
         const target = Math.sin(state.time * 0.7 + (body.phase ?? 0)) * 90;
         const dx = target - (body.offset ?? 0);
         body.offset = target;

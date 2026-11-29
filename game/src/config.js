@@ -89,4 +89,10 @@ export const PALETTE = {
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /** Where stars and the best chain are kept between visits (this browser only). */
+/** Budget par per challenge in mk: spend at or under it for thrift stars. */
+export const BUDGET_PARS = {
+  bridge: 90, topple: 60, rocketcart: 120, lift: 80, stack: 110,
+  chain: 90, cranecargo: 40, floatcargo: 70, launcher: 90,
+};
+
 export const SAVE_KEY = 'harbourworks.save.v1';

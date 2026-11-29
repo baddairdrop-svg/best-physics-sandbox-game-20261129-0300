@@ -7,7 +7,7 @@ import { CHALLENGES, FIELD, PARTS, STEP, TOOLS } from './config.js';
 import { createRandom } from './random.js';
 import { EVENT_BOOM, EVENT_CLANK, EVENT_CREAK, EVENT_SNAP, EVENT_SPLASH, EVENT_WIN, createWorld } from './world.js';
 import { createInput } from './input.js';
-import { PANEL_W, TOP_H, createRenderer, hitButton, pauseButtons } from './render.js';
+import { PANEL_W, TOP_H, createRenderer, hitButton, levelRows, pauseButtons } from './render.js';
 import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
 
@@ -189,6 +189,14 @@ function runGame() {
       } else if (action.type === 'pointer-down') {
         pointer = { x: action.x, y: action.y };
         if (world.state.showHelp) { world.state.showHelp = false; continue; }
+        if (world.state.showLevels) {
+          const row = levelRows().find((r) => action.x >= r.x && action.x <= r.x + r.w && action.y >= r.y && action.y <= r.y + r.h);
+          if (row) { world.resetScene(row.id); audio.click(); }
+          world.state.showLevels = false;
+          continue;
+        }
+        // Clicking the challenge title in the HUD opens the level select.
+        if (action.x >= 250 && action.x <= 560 && action.y <= 44) { world.state.showLevels = true; continue; }
         if (world.state.paused && handlePauseButton(action.x, action.y)) continue;
         const button = hitButton(action.x, action.y);
         if (button) handleButton(button);

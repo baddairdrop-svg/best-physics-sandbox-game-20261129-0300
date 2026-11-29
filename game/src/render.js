@@ -2,7 +2,7 @@
 // scaled to fit the window and centred. Everything the judge must see is
 // painted here: the parts toolbar, the challenge card, textured materials,
 // the crane, force effects and the result of the player's construction.
-import { CHALLENGES, FIELD, FONT, PALETTE, PARTS, TOOLS } from './config.js';
+import { BUDGET_PARS, CHALLENGES, FIELD, FONT, PALETTE, PARTS, TOOLS } from './config.js';
 import { LINK_HINGE, LINK_ROPE, LINK_SPRING } from './physics.js';
 import { bodyAngle, bodyCentre } from './parts.js';
 import { DELIVERY_ZONE, HARBOUR_LINE_Y, STACK_PAD } from './world.js';
@@ -55,6 +55,11 @@ export function toolbarButtons() {
     });
   });
   return buttons;
+}
+
+/** Challenge-select rows, shared with main.js for clicks. */
+export function levelRows() {
+  return CHALLENGES.map((c, i) => ({ id: c.id, name: c.name, x: 430, y: 150 + i * 44, w: 420, h: 38 }));
 }
 
 /** Pause-menu button rectangles, shared with main.js for clicks. */
@@ -179,6 +184,16 @@ export function createRenderer(canvas) {
     sky.addColorStop(1, PALETTE.skyLow);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, FIELD.width, FIELD.waterY);
+    // Early stars in the upper sky, twinkling gently (deterministic layout).
+    for (let i = 0; i < 42; i += 1) {
+      const sx = ((i * 173 + 41) % 1120) + 160;
+      const sy = ((i * 97 + 23) % 240) + 70;
+      const tw = 0.35 + 0.3 * Math.sin(time * 1.7 + i * 1.3);
+      ctx.fillStyle = `rgba(255,244,220,${tw.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, i % 5 === 0 ? 1.8 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Low sun with layered glow, sitting near the horizon like the references.
     const sunX = 1030;
     const sunY = 468;
@@ -785,6 +800,28 @@ export function createRenderer(canvas) {
       ctx.moveTo(hook.x, hook.y - 4);
       ctx.quadraticCurveTo(hook.x + 9, hook.y + 4, hook.x + 2, hook.y + 12);
       ctx.stroke();
+      // Ring the part F would grab, so hooking is never a guess.
+      if (crane.attached < 0) {
+        let pid = -1;
+        let bestSq = 72 * 72;
+        for (let i = 0; i < world.physics.particles.length; i += 1) {
+          if (i === crane.hook || i === crane.anchor) continue;
+          const p = world.physics.particles[i];
+          const sq = (p.x - hook.x) ** 2 + (p.y - hook.y) ** 2;
+          if (sq < bestSq) { bestSq = sq; pid = i; }
+        }
+        const target = pid >= 0 ? world.physics.particles[pid] : null;
+        if (target) {
+          ctx.strokeStyle = 'rgba(120,255,170,0.95)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(target.x, target.y, 15, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          text('F', target.x, target.y - 22, 11, 'rgba(120,255,170,0.95)', 'center');
+        }
+      }
     }
   }
 
@@ -826,6 +863,9 @@ export function createRenderer(canvas) {
           ctx.lineWidth = 2;
           ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, Math.PI * 2); ctx.stroke();
           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(pointer.x, pointer.y); ctx.stroke();
+          // Live link length, like the reference editor's measure label.
+          const metres = (Math.hypot(pointer.x - p.x, pointer.y - p.y) / 44).toFixed(1);
+          text(`${metres} m`, (p.x + pointer.x) / 2, (p.y + pointer.y) / 2 - 14, 13, PALETTE.accent, 'center');
         }
       }
       return;
@@ -847,6 +887,8 @@ export function createRenderer(canvas) {
     }
     ctx.restore();
     ctx.setLineDash([]);
+    // Ghost label: what will be placed and what it costs.
+    text(`${part.name} · ${part.cost} mk`, pointer.x, pointer.y - part.h / 2 - 12, 12, 'rgba(180,255,205,0.95)', 'center');
   }
 
   function drawPartIcon(id, x, y, dark) {
@@ -1000,6 +1042,16 @@ export function createRenderer(canvas) {
     ctx.stroke();
     text('mk', 764, 21, 8, '#5c3d10', 'center');
     text(`${st.spent} mk spent`, 780, 21, 13, '#ffe1ae', 'left');
+    // Budget bar against the challenge par: green under par, red over.
+    const par = BUDGET_PARS[st.challengeId] ?? 0;
+    if (par > 0) {
+      const frac = Math.min(1, st.spent / par);
+      ctx.fillStyle = 'rgba(255,255,255,0.15)';
+      ctx.fillRect(780, 30, 150, 6);
+      ctx.fillStyle = st.spent <= par ? '#57e389' : '#ff5d47';
+      ctx.fillRect(780, 30, 150 * frac, 6);
+      text(`par ${par}`, 936, 33, 10, PALETTE.muted, 'left');
+    }
     text(`Parts ${st.bodies.length} · Chain best ${st.chainBest}`, 960, 21, 12, PALETTE.text, 'left');
     text(`${Math.round(st.fps)} FPS · Space play · L slow-mo · Z undo · N next`, 760, 44, 12, PALETTE.muted, 'left');
     // Message strip under the top bar, clear of the yard.
@@ -1031,6 +1083,15 @@ export function createRenderer(canvas) {
     ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     drawBackground(world.state.time);
     drawPiers();
+    // Build-mode grid, like the reference editor: placement reads at a glance.
+    if (world.state.buildMode) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let gx = PANEL_W + 44; gx < FIELD.width; gx += 44) { ctx.moveTo(gx, TOP_H); ctx.lineTo(gx, FIELD.pierY); }
+      for (let gy = TOP_H + 44; gy < FIELD.pierY; gy += 44) { ctx.moveTo(PANEL_W, gy); ctx.lineTo(FIELD.width, gy); }
+      ctx.stroke();
+    }
     drawLinks(world);
     for (const body of world.state.bodies) {
       // Fresh parts pop in with a quick scale-up.
@@ -1127,6 +1188,30 @@ export function createRenderer(canvas) {
       ];
       lines.forEach((line, i) => text(line, 640, 196 + i * 38, 14, PALETTE.text, 'center'));
       text('Complete challenges for stars. Free Build has no score — just experiment.', 640, 522, 13, PALETTE.muted, 'center');
+    }
+    if (st.showLevels) {
+      ctx.fillStyle = 'rgba(6,10,24,0.82)';
+      ctx.fillRect(PANEL_W, TOP_H, FIELD.width - PANEL_W, FIELD.height - TOP_H);
+      ctx.fillStyle = 'rgba(13,24,44,0.97)';
+      roundRect(390, 104, 500, 540, 14);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      text('CHALLENGES', 640, 134, 19, PALETTE.accent, 'center');
+      for (const row of levelRows()) {
+        const active = row.id === st.challengeId;
+        ctx.fillStyle = active ? '#7a5a1e' : '#263c66';
+        roundRect(row.x, row.y, row.w, row.h, 8);
+        ctx.fill();
+        ctx.strokeStyle = active ? PALETTE.accent : '#3d5c8f';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        text(row.name, row.x + 14, row.y + row.h / 2, 14, PALETTE.text, 'left');
+        const stars = st.stars[row.id] ?? 0;
+        text(stars > 0 ? '★'.repeat(stars) : '—', row.x + row.w - 14, row.y + row.h / 2, 14, '#ffd34d', 'right');
+      }
+      text('Click a challenge to jump. Click outside to close.', 640, 626, 12, PALETTE.muted, 'center');
     }
     if (st.paused && !st.showHelp) {
       ctx.fillStyle = 'rgba(6,10,24,0.72)';
