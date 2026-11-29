@@ -1,0 +1,205 @@
+// Boot and the one loop: input is read every frame, the world advances in
+// fixed 1/60 s steps, and the renderer paints the harbour. Clicks on the
+// toolbar pick parts and tools; clicks in the yard build, grab, link or
+// erase. ?shot=cover|flight|collapse|result (with &seed=N) stages that
+// scene instead of running the loop and sets window.__shotReady.
+import { CHALLENGES, FIELD, STEP } from './config.js';
+import { createRandom } from './random.js';
+import { EVENT_BOOM, EVENT_SPLASH, EVENT_WIN, createWorld } from './world.js';
+import { createInput } from './input.js';
+import { PANEL_W, TOP_H, createRenderer, hitButton } from './render.js';
+import { createAudio } from './audio.js';
+import { stageShot } from './shots.js';
+
+const MAX_FRAME = 0.25;
+
+const params = new URLSearchParams(window.location.search);
+const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+
+const canvas = document.getElementById('game');
+const status = document.getElementById('status');
+const world = createWorld(createRandom(seed));
+const renderer = createRenderer(canvas);
+const audio = createAudio();
+window.__harbour = { world, seed };
+
+function announce(message) {
+  if (status && status.textContent !== message) status.textContent = message;
+}
+
+function runShot(name) {
+  const scene = stageShot(name, world);
+  let painted = 0;
+  function paint() {
+    renderer.draw(world, scene.pointer);
+    painted += 1;
+    if (painted < 2) requestAnimationFrame(paint);
+    else window.__shotReady = true;
+  }
+  requestAnimationFrame(paint);
+}
+
+function runGame() {
+  const input = createInput(canvas, renderer.toLogical);
+  let accumulator = 0;
+  let last = performance.now();
+  let pointer = { x: 640, y: 360 };
+  let lastSplashAt = 0;
+
+  function snap(value) {
+    return world.state.snap ? Math.round(value / 8) * 8 : value;
+  }
+
+  function nextChallenge() {
+    const order = ['free', ...CHALLENGES.map((c) => c.id)];
+    const idx = order.indexOf(world.state.challengeId);
+    world.resetScene(order[(idx + 1) % order.length]);
+    audio.click();
+  }
+
+  function handleButton(button) {
+    audio.unlock();
+    audio.click();
+    if (button.kind === 'part') {
+      world.state.selectedPart = button.id;
+      world.state.selectedTool = 'build';
+      world.state.message = `${button.label} selected. Click the yard to place it; R rotates.`;
+    } else if (button.kind === 'tool') {
+      world.state.selectedTool = button.id;
+      world.state.linkFirst = -1;
+      world.state.message = `${button.label} tool. Click in the yard.`;
+    } else if (button.id === 'toggle-play') {
+      world.state.buildMode = !world.state.buildMode;
+      world.state.message = world.state.buildMode ? 'Build mode: physics held for precise placement.' : 'Playing: physics running.';
+    } else if (button.id === 'reset-scene') {
+      world.resetScene(world.state.challengeId);
+    } else if (button.id === 'next-challenge') {
+      nextChallenge();
+    }
+  }
+
+  function yardClick(x, y) {
+    audio.unlock();
+    const st = world.state;
+    if (x < PANEL_W + 6 || y < TOP_H + 28) return;
+    if (st.selectedTool === 'build') {
+      const body = world.place(st.selectedPart, snap(x), snap(y), st.placeAngle);
+      if (body) {
+        audio.place();
+        st.message = `${st.selectedPart} placed. ${st.bodies.length} parts in the yard.`;
+      }
+    } else if (st.selectedTool === 'grab') {
+      const pid = world.physics.nearestParticle(x, y, 60);
+      if (pid >= 0) {
+        st.grab = pid;
+        st.grabX = x;
+        st.grabY = y;
+        st.message = 'Grabbed. Drag to move, flick to throw.';
+      }
+    } else if (st.selectedTool === 'erase') {
+      if (world.eraseAt(x, y)) audio.thud(0.4);
+    } else {
+      if (world.linkAt(x, y)) audio.click();
+    }
+  }
+
+  function handleActions() {
+    for (const action of input.takeActions()) {
+      if (action.type === 'pointer-move') {
+        pointer = { x: action.x, y: action.y };
+        if (world.state.grab >= 0) {
+          world.state.grabX = action.x;
+          world.state.grabY = action.y;
+        }
+      } else if (action.type === 'pointer-down') {
+        pointer = { x: action.x, y: action.y };
+        const button = hitButton(action.x, action.y);
+        if (button) handleButton(button);
+        else if (action.button === 2) world.eraseAt(action.x, action.y);
+        else yardClick(action.x, action.y);
+      } else if (action.type === 'pointer-up') {
+        world.state.grab = -1;
+      } else if (action.type === 'part') {
+        world.state.selectedPart = action.id;
+        world.state.selectedTool = 'build';
+        audio.unlock();
+      } else if (action.type === 'tool') {
+        world.state.selectedTool = action.id;
+        world.state.linkFirst = -1;
+        audio.unlock();
+      } else if (action.type === 'toggle-play') {
+        world.state.buildMode = !world.state.buildMode;
+        audio.unlock();
+      } else if (action.type === 'toggle-pause') {
+        world.state.paused = !world.state.paused;
+      } else if (action.type === 'rotate') {
+        world.state.placeAngle += action.dir * (Math.PI / 12);
+      } else if (action.type === 'crane-hook') {
+        world.toggleCraneHook();
+        audio.click();
+      } else if (action.type === 'reset-scene') {
+        world.resetScene(world.state.challengeId);
+      } else if (action.type === 'next-challenge') {
+        nextChallenge();
+      } else if (action.type === 'toggle-snap') {
+        world.state.snap = !world.state.snap;
+        world.state.message = world.state.snap ? 'Grid snap on.' : 'Grid snap off.';
+      } else if (action.type === 'gravity') {
+        world.state.gravityScale = Math.min(2, Math.max(0.2, world.state.gravityScale + action.dir * 0.25));
+        world.state.message = `Gravity ${world.state.gravityScale.toFixed(2)}x.`;
+      } else if (action.type === 'wind') {
+        world.state.wind = Math.min(120, Math.max(-120, world.state.wind + action.dir * 30));
+        world.state.message = `Wind ${world.state.wind >= 0 ? '+' : ''}${Math.round(world.state.wind)}.`;
+      }
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const frameDt = Math.min((now - last) / 1000, MAX_FRAME);
+    last = now;
+    if (frameDt > 0) world.state.fps = world.state.fps * 0.92 + (1 / Math.max(frameDt, 0.001)) * 0.08;
+    accumulator += frameDt;
+    handleActions();
+    // Crane travel and hoist from held keys, applied once per frame.
+    const travel = input.craneTravel();
+    const hoist = input.craneHoist();
+    if (travel !== 0) {
+      world.state.crane.x = Math.min(FIELD.width - 40, Math.max(PANEL_W + 40, world.state.crane.x + travel * 280 * frameDt));
+    }
+    if (hoist !== 0) {
+      world.state.crane.rope = Math.min(420, Math.max(70, world.state.crane.rope + hoist * 220 * frameDt));
+      for (const link of world.physics.constraints) {
+        if ((link.a === world.state.crane.anchor && link.b === world.state.crane.hook)
+          || (link.b === world.state.crane.anchor && link.a === world.state.crane.hook)) {
+          link.rest = world.state.crane.rope;
+        }
+      }
+    }
+    let events = 0;
+    while (accumulator >= STEP) {
+      events |= world.step(STEP);
+      accumulator -= STEP;
+    }
+    if (events & EVENT_BOOM) audio.boom();
+    if ((events & EVENT_SPLASH) && now - lastSplashAt > 400) {
+      audio.splash();
+      lastSplashAt = now;
+    }
+    if (events & EVENT_WIN) audio.win();
+    announce(world.state.message);
+    renderer.draw(world, pointer);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) world.state.paused = true;
+  });
+
+  announce('Harbourworks. Pick a part, click the yard to build.');
+  requestAnimationFrame(frame);
+}
+
+if (shot) runShot(shot);
+else runGame();

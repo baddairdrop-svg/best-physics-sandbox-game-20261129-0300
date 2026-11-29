@@ -1,0 +1,386 @@
+// Harbourworks rules and state, with no drawing in it: the bodies in the
+// yard, the crane, the six challenges, explosions and their chain reactions,
+// rockets and balloons, scoring and the star save. step() advances one
+// fixed step; input.js feeds it clicks and keys, render.js paints it.
+import { CHALLENGES, FIELD, MAX_BODIES, SAVE_KEY, STEP } from './config.js';
+import { LINK_RIGID, LINK_ROPE, LINK_SPRING, createPhysics } from './physics.js';
+import { bodyCentre, spawnPart } from './parts.js';
+
+export const EVENT_BOOM = 1;
+export const EVENT_SPLASH = 2;
+export const EVENT_WIN = 4;
+export const EVENT_THUD = 8;
+
+/** Green delivery zone on the right pier and the stack pad on the left. */
+export const DELIVERY_ZONE = { x: 820, y: FIELD.pierY - 96, w: 170, h: 96 };
+export const STACK_PAD = { x: 170, y: FIELD.pierY - 8, w: 170, h: 8 };
+export const HARBOUR_LINE_Y = 318;
+
+const PARS = { bridge: 6, topple: 4, rocketcart: 7, lift: 5, stack: 8, chain: 5 };
+
+export function createWorld(random) {
+  const physics = createPhysics();
+  const state = {
+    bodies: [],
+    effects: [],
+    time: 0,
+    paused: false,
+    buildMode: false,
+    gravityScale: 1,
+    wind: 0,
+    selectedPart: 'crate',
+    selectedTool: 'build',
+    placeAngle: 0,
+    snap: true,
+    challengeId: 'free',
+    stars: {},
+    partsUsed: 0,
+    chainNow: 0,
+    chainBest: 0,
+    chainTimer: 0,
+    holdTimer: 0,
+    won: false,
+    message: 'Build anything. Pick a part, click the yard to place it.',
+    linkFirst: -1,
+    grab: -1,
+    grabX: 0,
+    grabY: 0,
+    crane: { x: 640, rope: 150, anchor: -1, hook: -1, attached: -1, link: -1 },
+    siloStart: [],
+    fps: 60,
+  };
+
+  function loadSave() {
+    try {
+      const raw = window.localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data && typeof data === 'object') {
+        state.stars = data.stars ?? {};
+        state.chainBest = data.chainBest ?? 0;
+      }
+    } catch {
+      // Storage can be off: stars then last this visit only.
+    }
+  }
+
+  function save() {
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify({ stars: state.stars, chainBest: state.chainBest }));
+    } catch {
+      // See loadSave: a silent miss only loses persistence.
+    }
+  }
+
+  function addEffect(kind, x, y, vx, vy, life, size) {
+    state.effects.push({ kind, x, y, vx, vy, life, maxLife: life, size });
+    if (state.effects.length > 420) state.effects.splice(0, state.effects.length - 420);
+  }
+
+  function burst(kind, x, y, count, speed, life, size) {
+    for (let i = 0; i < count; i += 1) {
+      const a = random() * Math.PI * 2;
+      const v = speed * (0.3 + random() * 0.7);
+      addEffect(kind, x, y, Math.cos(a) * v, Math.sin(a) * v - speed * 0.25, life * (0.6 + random() * 0.7), size * (0.6 + random() * 0.8));
+    }
+  }
+
+  function place(kind, x, y, angle = 0, options = {}) {
+    if (state.bodies.length >= MAX_BODIES) {
+      state.message = 'The yard is full. Erase a part to make room.';
+      return null;
+    }
+    const body = spawnPart(physics, kind, x, y, angle, { ...options, now: state.time });
+    state.bodies.push(body);
+    if (!options.free) state.partsUsed += 1;
+    return body;
+  }
+
+  function bodyAt(x, y, maxDist = 46) {
+    const pid = physics.nearestParticle(x, y, maxDist);
+    if (pid < 0) return null;
+    for (const body of state.bodies) {
+      if (body.particles.includes(pid)) return { body, particle: pid };
+    }
+    return null;
+  }
+
+  function removeBody(body) {
+    for (const id of body.particles) {
+      const p = physics.particles[id];
+      p.x = -5000; p.y = -5000; p.px = -5000; p.py = -5000; p.pinned = true;
+    }
+    for (const linkId of body.links) physics.constraints[linkId].broken = true;
+    state.bodies = state.bodies.filter((b) => b !== body);
+    if (state.crane.attached >= 0 && body.particles.includes(state.crane.attached)) detachCrane();
+  }
+
+  function eraseAt(x, y) {
+    const hit = bodyAt(x, y, 52);
+    if (!hit) return false;
+    const c = bodyCentre(physics, hit.body);
+    burst('dust', c.x, c.y, 8, 60, 0.5, 5);
+    removeBody(hit.body);
+    return true;
+  }
+
+  /** Two-click linking for the weld, rope and spring tools. */
+  function linkAt(x, y) {
+    const pid = physics.nearestParticle(x, y, 54);
+    if (pid < 0) { state.linkFirst = -1; return false; }
+    if (state.linkFirst < 0) {
+      state.linkFirst = pid;
+      state.message = 'Now click the second part to link.';
+      return true;
+    }
+    if (state.linkFirst === pid) { state.linkFirst = -1; return false; }
+    const kind = state.selectedTool === 'rope' ? LINK_ROPE : state.selectedTool === 'spring' ? LINK_SPRING : LINK_RIGID;
+    const a = physics.particles[state.linkFirst];
+    const b = physics.particles[pid];
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const rest = kind === LINK_ROPE ? dist + 24 : kind === LINK_SPRING ? Math.max(36, dist * 0.7) : dist;
+    physics.addLinkBetween(state.linkFirst, pid, kind, rest);
+    burst('spark', b.x, b.y, 6, 70, 0.35, 3);
+    state.linkFirst = -1;
+    state.message = kind === LINK_ROPE ? 'Rope tied.' : kind === LINK_SPRING ? 'Spring fitted.' : 'Welded rigid.';
+    return true;
+  }
+
+  function igniteBarrel(body, delay = 0.12) {
+    if (body.kind !== 'barrel' || body.fuse >= 0) return;
+    body.fuse = delay;
+  }
+
+  function detonate(body, events) {
+    const c = bodyCentre(physics, body);
+    physics.explode(c.x, c.y, 150, 520);
+    burst('fire', c.x, c.y, 22, 240, 0.55, 9);
+    burst('smoke', c.x, c.y, 14, 90, 1.1, 10);
+    burst('debris', c.x, c.y, 16, 300, 0.8, 4);
+    state.chainNow += 1;
+    state.chainTimer = 1.4;
+    if (state.chainNow > state.chainBest) { state.chainBest = state.chainNow; save(); }
+    for (const other of state.bodies) {
+      if (other === body || other.kind !== 'barrel') continue;
+      const oc = bodyCentre(physics, other);
+      if (Math.hypot(oc.x - c.x, oc.y - c.y) < 165) igniteBarrel(other, 0.16 + random() * 0.12);
+    }
+    removeBody(body);
+    return events | EVENT_BOOM;
+  }
+
+  function setupCrane() {
+    const anchor = physics.addParticle(state.crane.x, 104, 4, 0, { pinned: true });
+    const hook = physics.addParticle(state.crane.x, 104 + state.crane.rope, 9, 2.5, { friction: 0.7 });
+    physics.addLinkBetween(anchor, hook, LINK_ROPE, state.crane.rope);
+    state.crane.anchor = anchor;
+    state.crane.hook = hook;
+  }
+
+  function detachCrane() {
+    if (state.crane.link >= 0) physics.constraints[state.crane.link].broken = true;
+    state.crane.link = -1;
+    state.crane.attached = -1;
+  }
+
+  function toggleCraneHook() {
+    if (state.crane.attached >= 0) {
+      detachCrane();
+      state.message = 'Crane released its load.';
+      return;
+    }
+    const hook = physics.particles[state.crane.hook];
+    const pid = physics.nearestParticle(hook.x, hook.y, 56);
+    if (pid < 0 || pid === state.crane.hook || pid === state.crane.anchor) {
+      state.message = 'Move the hook over a part, then press F to grab it.';
+      return;
+    }
+    state.crane.link = physics.addLinkBetween(state.crane.hook, pid, LINK_RIGID, 18);
+    state.crane.attached = pid;
+    state.message = 'Crane hooked. A/D travel, W/S hoist, F releases.';
+  }
+
+  function clearYard() {
+    physics.clear();
+    state.bodies = [];
+    state.effects = [];
+    state.partsUsed = 0;
+    state.chainNow = 0;
+    state.holdTimer = 0;
+    state.won = false;
+    state.linkFirst = -1;
+    state.grab = -1;
+    setupCrane();
+  }
+
+  /** Fresh scene for a challenge (or the free-build starter cart). */
+  function resetScene(challengeId) {
+    state.challengeId = challengeId;
+    clearYard();
+    state.siloStart = [];
+    const ground = FIELD.pierY;
+    if (challengeId === 'topple' || challengeId === 'free') {
+      // The silo: a neat stack of crates on the high platform.
+      for (let row = 0; row < 4; row += 1) {
+        for (let col = 0; col < 2; col += 1) {
+          const b = place('crate', 1085 + col * 46, ground - 120 - 23 - row * 45, 0, { free: true, silo: true });
+          if (b) state.siloStart.push(b.id);
+        }
+      }
+      place('barrel', 1005, ground - 23, 0, { free: true });
+    }
+    if (challengeId === 'bridge' || challengeId === 'rocketcart' || challengeId === 'lift') {
+      place('crate', 240, ground - 23, 0, { free: true, cargo: true });
+    }
+    if (challengeId === 'chain') {
+      place('barrel', 420, ground - 23, 0, { free: true });
+      place('barrel', 500, ground - 23, 0, { free: true });
+      place('barrel', 580, ground - 23, 0, { free: true });
+      place('crate', 500, ground - 68, 0, { free: true });
+    }
+    if (challengeId === 'free') {
+      // A starter rocket cart so the first screen already moves.
+      const deck = place('plank', 300, ground - 52, 0, { free: true });
+      const w1 = place('wheel', 258, ground - 18, 0, { free: true });
+      const w2 = place('wheel', 342, ground - 18, 0, { free: true });
+      const rocket = place('rocket', 300, ground - 92, Math.PI / 2, { free: true });
+      if (deck && w1 && w2 && rocket) {
+        physics.addLinkBetween(deck.particles[0], w1.particles[0], LINK_RIGID, 34);
+        physics.addLinkBetween(deck.particles[2], w2.particles[0], LINK_RIGID, 34);
+        physics.addLinkBetween(deck.particles[1], rocket.particles[1], LINK_RIGID, 26);
+        rocket.fuel = 1.4;
+      }
+    }
+    const challenge = CHALLENGES.find((c) => c.id === challengeId);
+    state.message = challenge ? `${challenge.name}: ${challenge.goal}` : 'Free build. Pick a part, click the yard to place it.';
+  }
+
+  function cargoBody() {
+    return state.bodies.find((b) => b.cargo) ?? null;
+  }
+
+  function checkChallenge(dt, events) {
+    if (state.won || state.challengeId === 'free') return events;
+    let done = false;
+    const cargo = cargoBody();
+    if (state.challengeId === 'bridge' && cargo) {
+      const c = bodyCentre(physics, cargo);
+      const overGap = c.x > 530 && c.x < 750;
+      const held = overGap && c.y < FIELD.pierY - 8 && c.y > FIELD.pierY - 130;
+      state.holdTimer = held ? state.holdTimer + dt : 0;
+      done = state.holdTimer > 1;
+    } else if (state.challengeId === 'topple') {
+      const silo = state.bodies.filter((b) => state.siloStart.includes(b.id));
+      done = silo.length > 0 && silo.every((b) => bodyCentre(physics, b).y > FIELD.pierY - 52);
+    } else if (state.challengeId === 'rocketcart' && cargo) {
+      const c = bodyCentre(physics, cargo);
+      done = c.x > DELIVERY_ZONE.x && c.x < DELIVERY_ZONE.x + DELIVERY_ZONE.w && c.y > DELIVERY_ZONE.y && c.y < FIELD.pierY + 6;
+    } else if (state.challengeId === 'lift' && cargo) {
+      const c = bodyCentre(physics, cargo);
+      state.holdTimer = c.y < HARBOUR_LINE_Y ? state.holdTimer + dt : 0;
+      done = state.holdTimer > 0.8;
+    } else if (state.challengeId === 'stack') {
+      const inPad = state.bodies.filter((b) => {
+        if (b.kind !== 'crate') return false;
+        const c = bodyCentre(physics, b);
+        return c.x > STACK_PAD.x - 10 && c.x < STACK_PAD.x + STACK_PAD.w + 10;
+      });
+      const highest = inPad.reduce((min, b) => Math.min(min, bodyCentre(physics, b).y), Infinity);
+      done = inPad.length >= 5 && highest < FIELD.pierY - 5 * 44 + 46;
+    } else if (state.challengeId === 'chain') {
+      done = state.chainNow >= 3 || state.chainBest >= 3 && state.chainTimer > 0;
+    }
+    if (done) {
+      state.won = true;
+      const par = PARS[state.challengeId] ?? 6;
+      const stars = state.partsUsed <= par ? 3 : state.partsUsed <= par + 4 ? 2 : 1;
+      if ((state.stars[state.challengeId] ?? 0) < stars) state.stars[state.challengeId] = stars;
+      save();
+      state.message = `Challenge complete — ${stars} star${stars > 1 ? 's' : ''}! Press N for the next challenge.`;
+      const c = cargo ? bodyCentre(physics, cargo) : { x: 640, y: 300 };
+      burst('spark', c.x, c.y, 26, 180, 0.9, 4);
+      return events | EVENT_WIN;
+    }
+    return events;
+  }
+
+  function step(dt) {
+    state.time += dt;
+    let events = 0;
+    if (state.chainTimer > 0) {
+      state.chainTimer -= dt;
+      if (state.chainTimer <= 0) state.chainNow = 0;
+    }
+    if (!state.paused && !state.buildMode) {
+      // Balloons lift, rockets thrust along their nose, barrels cook off.
+      for (const body of [...state.bodies]) {
+        if (body.kind === 'balloon') {
+          physics.applyImpulse(body.particles[0], 0, -1150 * dt * 60 * 0.016);
+        } else if (body.kind === 'rocket' && body.fuel > 0) {
+          body.fuel -= dt;
+          const nose = physics.particles[body.particles[0]];
+          const tail = physics.particles[body.particles[body.particles.length - 1]];
+          const dx = nose.x - tail.x;
+          const dy = nose.y - tail.y;
+          const len = Math.hypot(dx, dy) || 1;
+          physics.applyImpulse(body.particles[0], (dx / len) * 1500 * dt, (dy / len) * 1500 * dt);
+          if (random() < 0.7) addEffect('smoke', tail.x, tail.y, -(dx / len) * 90, -(dy / len) * 90, 0.7, 6);
+          if (random() < 0.5) addEffect('fire', tail.x, tail.y, -(dx / len) * 140, -(dy / len) * 140, 0.25, 5);
+        } else if (body.kind === 'barrel') {
+          if (body.fuse >= 0) {
+            body.fuse -= dt;
+            if (body.fuse < 0) events = detonate(body, events);
+          } else {
+            // A hard landing lights the fuse, so drops can start a chain.
+            for (const id of body.particles) {
+              const p = physics.particles[id];
+              const speed = Math.hypot(p.x - p.px, p.y - p.py) / STEP;
+              if (p.contact > 0 && speed > 520) { igniteBarrel(body, 0.1); break; }
+            }
+          }
+        }
+      }
+      // Grabbed particle follows the pointer with a springy pull.
+      if (state.grab >= 0) {
+        const p = physics.particles[state.grab];
+        if (p) {
+          p.x += (state.grabX - p.x) * 0.35;
+          p.y += (state.grabY - p.y) * 0.35;
+        }
+      }
+      // Crane trolley follows its rail; the rope link does the rest.
+      const anchor = physics.particles[state.crane.anchor];
+      if (anchor) { anchor.x = state.crane.x; anchor.y = 104; anchor.px = anchor.x; anchor.py = anchor.y; }
+      physics.step(dt, state.gravityScale, state.wind);
+      // Splashes and landing dust give the impacts weight.
+      for (const body of state.bodies) {
+        for (const id of body.particles) {
+          const p = physics.particles[id];
+          if (p.wet && random() < 0.12) {
+            addEffect('splash', p.x, FIELD.waterY, (random() - 0.5) * 90, -70 - random() * 70, 0.5, 4);
+            events |= EVENT_SPLASH;
+          }
+        }
+      }
+      events = checkChallenge(dt, events);
+    }
+    for (let i = state.effects.length - 1; i >= 0; i -= 1) {
+      const e = state.effects[i];
+      e.life -= dt;
+      if (e.life <= 0) { state.effects.splice(i, 1); continue; }
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      if (e.kind === 'debris' || e.kind === 'splash') e.vy += 700 * dt;
+      if (e.kind === 'smoke') e.vy -= 30 * dt;
+    }
+    return events;
+  }
+
+  loadSave();
+  resetScene('free');
+  return {
+    state, physics,
+    place, eraseAt, linkAt, bodyAt, toggleCraneHook, detachCrane,
+    resetScene, step, igniteBarrel, cargoBody,
+  };
+}
