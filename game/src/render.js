@@ -126,52 +126,122 @@ export function createRenderer(canvas) {
     ctx.closePath();
   }
 
+  function ridge(points, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], FIELD.waterY);
+    for (const [x, y] of points) ctx.lineTo(x, y);
+    ctx.lineTo(points[points.length - 1][0], FIELD.waterY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function windmill(x, y, s, time) {
+    ctx.strokeStyle = 'rgba(24,20,48,0.85)';
+    ctx.fillStyle = 'rgba(24,20,48,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(x - 5 * s, y);
+    ctx.lineTo(x + 5 * s, y);
+    ctx.lineTo(x + 2 * s, y - 34 * s);
+    ctx.lineTo(x - 2 * s, y - 34 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineWidth = 2.4 * s;
+    for (let i = 0; i < 4; i += 1) {
+      const a = time * 0.5 + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 36 * s);
+      ctx.lineTo(x + Math.cos(a) * 20 * s, y - 36 * s + Math.sin(a) * 20 * s);
+      ctx.stroke();
+    }
+  }
+
   function drawBackground(time) {
     const sky = ctx.createLinearGradient(0, 0, 0, FIELD.waterY);
     sky.addColorStop(0, PALETTE.skyTop);
-    sky.addColorStop(0.55, PALETTE.skyMid);
+    sky.addColorStop(0.42, '#5a3a68');
+    sky.addColorStop(0.72, PALETTE.skyMid);
+    sky.addColorStop(0.92, '#e8836b');
     sky.addColorStop(1, PALETTE.skyLow);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, FIELD.width, FIELD.waterY);
-    // Low sun and drifting clouds.
+    // Low sun with layered glow, sitting near the horizon like the references.
+    const sunX = 1030;
+    const sunY = 468;
+    const glow = ctx.createRadialGradient(sunX, sunY, 20, sunX, sunY, 190);
+    glow.addColorStop(0, 'rgba(255,220,160,0.42)');
+    glow.addColorStop(0.45, 'rgba(255,200,140,0.16)');
+    glow.addColorStop(1, 'rgba(255,190,130,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 190, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = PALETTE.sun;
     ctx.beginPath();
-    ctx.arc(1080, 150, 44, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 46, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,244,220,0.35)';
-    ctx.beginPath();
-    ctx.arc(1080, 150, 68, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    for (let i = 0; i < 5; i += 1) {
-      const cx = ((i * 290 + time * 6) % 1400) - 60;
-      const cy = 96 + (i % 3) * 36;
+    // Flat dusk clouds, warm-lit from below.
+    for (let i = 0; i < 6; i += 1) {
+      const cx = ((i * 260 + time * 5) % 1460) - 90;
+      const cy = 104 + (i % 3) * 44;
+      ctx.fillStyle = 'rgba(255,196,170,0.38)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 52, 15, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 34, cy + 4, 38, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + 5, 86, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(240,210,220,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 78, 12, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Layered ridges for depth, far to near.
+    ridge([[-40, 560], [180, 500], [380, 545], [560, 495], [760, 540], [980, 505], [1180, 548], [1320, 520]], 'rgba(74,58,104,0.55)');
+    ridge([[-40, 600], [220, 545], [430, 585], [640, 540], [860, 588], [1080, 550], [1320, 590]], 'rgba(46,38,80,0.72)');
+    windmill(215, 566, 1.0, time);
+    windmill(905, 578, 0.8, time + 2);
+    windmill(1218, 592, 0.65, time + 4);
     // Distant harbour silhouettes: container stacks and a lighthouse.
-    ctx.fillStyle = 'rgba(18,30,52,0.55)';
+    ctx.fillStyle = 'rgba(18,24,52,0.6)';
     ctx.fillRect(880, 470, 120, 142);
     ctx.fillRect(1010, 500, 90, 112);
     ctx.fillRect(300, 500, 80, 112);
-    ctx.fillStyle = 'rgba(18,30,52,0.8)';
+    ctx.fillStyle = 'rgba(18,24,52,0.85)';
     ctx.fillRect(1216, 380, 26, 232);
     ctx.fillStyle = '#ffe9a8';
     ctx.fillRect(1220, 388, 18, 16);
-    // Water with moving highlights.
+    // Water: sunset reflection column under the sun plus drifting wave lines.
     ctx.fillStyle = PALETTE.water;
     ctx.fillRect(0, FIELD.waterY, FIELD.width, FIELD.height - FIELD.waterY);
+    ctx.fillStyle = 'rgba(255,190,120,0.20)';
+    for (let i = 0; i < 7; i += 1) {
+      const wy = FIELD.waterY + 6 + i * 7;
+      const ww = 60 + i * 16 + Math.sin(time * 2 + i * 1.7) * 12;
+      ctx.fillRect(sunX - ww / 2, wy, ww, 3);
+    }
     ctx.strokeStyle = PALETTE.waterHi;
     ctx.lineWidth = 2;
-    for (let i = 0; i < 14; i += 1) {
-      const wx = (i * 97 + Math.sin(time * 1.4 + i) * 14 + 1280) % 1280;
-      const wy = FIELD.waterY + 12 + (i % 3) * 13;
+    for (let i = 0; i < 16; i += 1) {
+      const wx = (i * 89 + Math.sin(time * 1.4 + i) * 14 + 1280) % 1280;
+      const wy = FIELD.waterY + 10 + (i % 4) * 11;
       ctx.beginPath();
       ctx.moveTo(wx, wy);
-      ctx.lineTo(wx + 34, wy);
+      ctx.quadraticCurveTo(wx + 18, wy - 3, wx + 38, wy);
       ctx.stroke();
+    }
+    // String lights along the pier line, as in the gorge reference.
+    ctx.strokeStyle = 'rgba(255,240,200,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PANEL_W + 4, FIELD.pierY - 58);
+    ctx.quadraticCurveTo(640, FIELD.pierY - 44, FIELD.width - 6, FIELD.pierY - 58);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe9a8';
+    for (let i = 0; i <= 24; i += 1) {
+      const t = i / 24;
+      const lx = PANEL_W + 4 + t * (FIELD.width - PANEL_W - 10);
+      const ly = FIELD.pierY - 58 + Math.sin(t * Math.PI) * 13 + 4;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -182,10 +252,38 @@ export function createRenderer(canvas) {
       { x: 1020, y: FIELD.pierY - 120, w: 220, h: 120 },
     ];
     for (const box of boxes) {
-      ctx.fillStyle = PALETTE.pier;
+      const grad = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+      grad.addColorStop(0, PALETTE.pier);
+      grad.addColorStop(1, '#3c3128');
+      ctx.fillStyle = grad;
       ctx.fillRect(box.x, box.y, box.w, box.h);
       ctx.fillStyle = PALETTE.pierTop;
       ctx.fillRect(box.x, box.y, box.w, 12);
+      ctx.fillStyle = 'rgba(255,230,190,0.35)';
+      ctx.fillRect(box.x, box.y, box.w, 2);
+      // Rock strata and cracks, deterministic so the cliff never shimmers.
+      ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 4; i += 1) {
+        const sy = box.y + 30 + i * 26 + Math.sin(box.x + i * 7) * 4;
+        ctx.beginPath();
+        ctx.moveTo(box.x + 4, sy);
+        ctx.lineTo(box.x + box.w - 4, sy + Math.sin(i * 3 + box.x) * 5);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(20,14,8,0.45)';
+      for (let i = 0; i < 5; i += 1) {
+        let cx = box.x + 40 + i * (box.w / 5) + Math.sin(box.x * 3 + i * 11) * 14;
+        let cy = box.y + 16;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        for (let s = 0; s < 4; s += 1) {
+          cx += Math.sin(i * 9 + s * 5 + box.x) * 9;
+          cy += 16 + (s % 2) * 8;
+          ctx.lineTo(cx, Math.min(cy, box.y + box.h - 4));
+        }
+        ctx.stroke();
+      }
       ctx.strokeStyle = 'rgba(0,0,0,0.35)';
       ctx.lineWidth = 1;
       for (let x = box.x + 28; x < box.x + box.w; x += 56) {
@@ -227,8 +325,28 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(angle);
-    ctx.fillStyle = cargo ? '#c98f3d' : silo ? '#b57a4a' : '#a9743f';
+    const grad = ctx.createLinearGradient(-22, -22, 22, 22);
+    grad.addColorStop(0, cargo ? '#dba34e' : silo ? '#c08654' : '#b9834a');
+    grad.addColorStop(1, cargo ? '#a8742c' : silo ? '#8a5a34' : '#8a5c2e');
+    ctx.fillStyle = grad;
     ctx.fillRect(-22, -22, 44, 44);
+    // Individual planks with grain.
+    ctx.strokeStyle = 'rgba(90,58,24,0.65)';
+    ctx.lineWidth = 1.2;
+    for (const px of [-11, 0, 11]) {
+      ctx.beginPath();
+      ctx.moveTo(px, -22);
+      ctx.lineTo(px, 22);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(120,80,36,0.5)';
+    ctx.lineWidth = 1;
+    for (const [gx, gy] of [[-16, -12], [-5, 6], [6, -8], [15, 12]]) {
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.quadraticCurveTo(gx + 3, gy + 5, gx, gy + 10);
+      ctx.stroke();
+    }
     ctx.strokeStyle = '#6e4a22';
     ctx.lineWidth = 3;
     ctx.strokeRect(-22, -22, 44, 44);
@@ -237,6 +355,16 @@ export function createRenderer(canvas) {
     ctx.moveTo(-22, -22); ctx.lineTo(22, 22);
     ctx.moveTo(22, -22); ctx.lineTo(-22, 22);
     ctx.stroke();
+    // Corner brackets with bolts.
+    ctx.fillStyle = '#5c3d1a';
+    for (const [bx, by] of [[-19, -19], [19, -19], [19, 19], [-19, 19]]) {
+      ctx.fillRect(bx - 3, by - 3, 6, 6);
+      ctx.fillStyle = '#e8c88a';
+      ctx.beginPath();
+      ctx.arc(bx, by, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5c3d1a';
+    }
     ctx.strokeStyle = 'rgba(255,235,200,0.5)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -257,7 +385,17 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(angle);
-    ctx.fillStyle = steel ? '#7d93ad' : '#b98a52';
+    const grad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    if (steel) {
+      grad.addColorStop(0, '#a8bfd8');
+      grad.addColorStop(0.5, '#7d93ad');
+      grad.addColorStop(1, '#54687f');
+    } else {
+      grad.addColorStop(0, '#cfa066');
+      grad.addColorStop(0.5, '#b98a52');
+      grad.addColorStop(1, '#966e3c');
+    }
+    ctx.fillStyle = grad;
     ctx.fillRect(-w / 2, -h / 2, w, h);
     ctx.strokeStyle = steel ? '#42566e' : '#6e4a22';
     ctx.lineWidth = 2;
@@ -272,10 +410,19 @@ export function createRenderer(canvas) {
     } else {
       ctx.strokeStyle = 'rgba(110,74,34,0.55)';
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(-w / 2 + 4, -3); ctx.lineTo(w / 2 - 4, -3);
-      ctx.moveTo(-w / 2 + 4, 3); ctx.lineTo(w / 2 - 4, 3);
-      ctx.stroke();
+      for (const gy of [-3, 0, 3]) {
+        ctx.beginPath();
+        ctx.moveTo(-w / 2 + 4, gy);
+        ctx.quadraticCurveTo(0, gy + (gy === 0 ? 1.5 : -1), w / 2 - 4, gy);
+        ctx.stroke();
+      }
+      // End bolts where the bar joins its neighbours.
+      ctx.fillStyle = '#5c3d1a';
+      for (const bx of [-w / 2 + 7, w / 2 - 7]) {
+        ctx.beginPath();
+        ctx.arc(bx, 0, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -374,6 +521,16 @@ export function createRenderer(canvas) {
       ctx.translate(c.x, c.y);
       ctx.fillStyle = '#232a36';
       ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill();
+      // Tire tread ticks around the rim.
+      ctx.strokeStyle = '#4a586c';
+      ctx.lineWidth = 2.4;
+      for (let i = 0; i < 10; i += 1) {
+        const a = spin + (i * Math.PI * 2) / 10;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 13.5, Math.sin(a) * 13.5);
+        ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
+        ctx.stroke();
+      }
       ctx.fillStyle = '#c7d3e4';
       ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#5a6b82';
@@ -439,6 +596,17 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.ellipse(0, -8, 19, 23, 0, 0, Math.PI * 2);
       ctx.fill();
+      // Envelope stripes clipped to the balloon silhouette.
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 19, 23, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255,214,120,0.55)';
+      ctx.fillRect(-19, -31, 9, 46);
+      ctx.fillRect(10, -31, 9, 46);
+      ctx.fillStyle = 'rgba(200,60,110,0.35)';
+      ctx.fillRect(-5, -31, 10, 46);
+      ctx.restore();
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
       ctx.beginPath();
       ctx.ellipse(-6, -16, 6, 9, -0.4, 0, Math.PI * 2);
@@ -511,14 +679,23 @@ export function createRenderer(canvas) {
       } else {
         // Welds are tinted by stress so a failing bridge warns before it snaps.
         ctx.strokeStyle = stressColor(link.rest > 0 ? dist / link.rest : 1);
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-        ctx.fillStyle = '#ffd23e';
-        ctx.beginPath(); ctx.arc(a.x, a.y, 3.5, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2); ctx.fill();
+        // Gold bolt nodes at both ends, like the reference truss joints.
+        for (const p of [a, b]) {
+          ctx.fillStyle = '#ffd23e';
+          ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#8a5a12';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(p.x - 3, p.y); ctx.lineTo(p.x + 3, p.y);
+          ctx.moveTo(p.x, p.y - 3); ctx.lineTo(p.x, p.y + 3);
+          ctx.stroke();
+        }
       }
     });
   }
@@ -570,6 +747,18 @@ export function createRenderer(canvas) {
       else if (e.kind === 'splash') ctx.fillStyle = `rgba(150,220,255,${t * 0.9})`;
       else if (e.kind === 'spark') ctx.fillStyle = `rgba(255,220,90,${t})`;
       else ctx.fillStyle = `rgba(160,140,110,${t * 0.9})`;
+      if (e.kind === 'debris') {
+        // Splinters: short strokes along their flight direction.
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = Math.max(1.4, e.size * 0.4);
+        const len = e.size * 2.2;
+        const mag = Math.hypot(e.vx, e.vy) || 1;
+        ctx.beginPath();
+        ctx.moveTo(e.x - (e.vx / mag) * len, e.y - (e.vy / mag) * len);
+        ctx.lineTo(e.x + (e.vx / mag) * len, e.y + (e.vy / mag) * len);
+        ctx.stroke();
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(e.x, e.y, e.size * (e.kind === 'smoke' ? 1.6 - t * 0.6 : 1), 0, Math.PI * 2);
       ctx.fill();
@@ -610,9 +799,76 @@ export function createRenderer(canvas) {
     ctx.setLineDash([]);
   }
 
+  function drawPartIcon(id, x, y, dark) {
+    ctx.save();
+    ctx.translate(x, y);
+    const wood = dark ? '#7a4d12' : '#c98f3d';
+    const steel = dark ? '#42566e' : '#9fb2c9';
+    if (id === 'crate' || id === 'metalcrate') {
+      ctx.fillStyle = id === 'crate' ? wood : steel;
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.strokeStyle = dark ? '#2a1a05' : '#16243a';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-6, -6, 12, 12);
+      ctx.beginPath();
+      ctx.moveTo(-6, -6); ctx.lineTo(6, 6);
+      ctx.moveTo(6, -6); ctx.lineTo(-6, 6);
+      ctx.stroke();
+    } else if (id === 'plank' || id === 'beam') {
+      ctx.fillStyle = id === 'plank' ? wood : steel;
+      ctx.fillRect(-8, -2.5, 16, 5);
+    } else if (id === 'wheel' || id === 'motor') {
+      ctx.fillStyle = '#232a36';
+      ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = id === 'motor' ? '#e8a33d' : steel;
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+    } else if (id === 'ball' || id === 'bouncy') {
+      ctx.fillStyle = id === 'ball' ? steel : '#ff7a9e';
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+    } else if (id === 'barrel') {
+      ctx.fillStyle = '#d94f3d';
+      ctx.fillRect(-4.5, -7, 9, 14);
+      ctx.fillStyle = '#ffd23e';
+      ctx.fillRect(-4.5, -2, 9, 4);
+    } else if (id === 'rocket') {
+      ctx.fillStyle = dark ? '#5c3d10' : '#e8eef6';
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(4, 5);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffb347';
+      ctx.beginPath();
+      ctx.moveTo(-2.5, 5); ctx.lineTo(0, 9); ctx.lineTo(2.5, 5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (id === 'balloon') {
+      ctx.fillStyle = '#ff7a9e';
+      ctx.beginPath(); ctx.ellipse(0, -2, 5.5, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = wood;
+      ctx.fillRect(-3, 5, 6, 4);
+    } else if (id === 'fan') {
+      ctx.strokeStyle = steel;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 3; i += 1) {
+        const a = (i * Math.PI * 2) / 3 + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 5.5, Math.sin(a) * 5.5);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawToolbar(world) {
     const st = world.state;
-    ctx.fillStyle = 'rgba(13,24,44,0.92)';
+    const panelGrad = ctx.createLinearGradient(0, TOP_H, 0, FIELD.height);
+    panelGrad.addColorStop(0, 'rgba(22,30,58,0.95)');
+    panelGrad.addColorStop(1, 'rgba(12,16,34,0.96)');
+    ctx.fillStyle = panelGrad;
     ctx.fillRect(0, TOP_H, PANEL_W, FIELD.height - TOP_H);
     ctx.strokeStyle = PALETTE.panelEdge;
     ctx.lineWidth = 1;
@@ -626,14 +882,28 @@ export function createRenderer(canvas) {
         || (b.kind === 'tool' && st.selectedTool === b.id)
         || (b.id === 'toggle-slow' && st.slowMo)
         || (b.id === 'toggle-play' && st.buildMode);
-      ctx.fillStyle = active ? '#e8a33d' : '#1d2f52';
+      if (active) {
+        ctx.fillStyle = 'rgba(255,179,71,0.25)';
+        roundRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 9);
+        ctx.fill();
+      }
+      const btnGrad = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+      if (active) {
+        btnGrad.addColorStop(0, '#ffc46b');
+        btnGrad.addColorStop(1, '#e8a33d');
+      } else {
+        btnGrad.addColorStop(0, '#263c66');
+        btnGrad.addColorStop(1, '#182a4c');
+      }
+      ctx.fillStyle = btnGrad;
       roundRect(b.x, b.y, b.w, b.h, 7);
       ctx.fill();
-      ctx.strokeStyle = active ? '#ffd9a0' : '#35527e';
+      ctx.strokeStyle = active ? '#ffe1ae' : '#3d5c8f';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      text(b.label, b.x + 7, b.y + b.h / 2, 11, active ? '#2a1a05' : PALETTE.text, 'left');
-      if (b.key && b.label.length <= 7) text(b.key, b.x + b.w - 6, b.y + b.h / 2, 10, active ? '#5c3d10' : PALETTE.muted, 'right');
+      if (b.kind === 'part') drawPartIcon(b.id, b.x + 11, b.y + b.h / 2, active);
+      text(b.label, b.x + (b.kind === 'part' ? 22 : 7), b.y + b.h / 2, 11, active ? '#2a1a05' : PALETTE.text, 'left');
+      if (b.key && b.kind !== 'part' && b.label.length <= 7) text(b.key, b.x + b.w - 6, b.y + b.h / 2, 10, active ? '#5c3d10' : PALETTE.muted, 'right');
     }
     const footY = FIELD.height - 44;
     // Stress legend: the same green-to-red scale the welds are tinted with.
@@ -662,21 +932,40 @@ export function createRenderer(canvas) {
     text(title, 250, 20, 16, PALETTE.accent, 'left');
     text(challenge ? challenge.goal : 'No score, no timer — just build.', 250, 42, 12, PALETTE.muted, 'left');
     if (challenge) text('★★★'.slice(0, stars) + '☆☆☆'.slice(0, 3 - stars), 560, 20, 16, '#ffd23e', 'left');
-    text(`Parts ${st.bodies.length} · Budget ${st.spent} mk · Chain best ${st.chainBest}`, 760, 20, 13, PALETTE.text, 'left');
-    text(`${Math.round(st.fps)} FPS · Space play · L slow-mo · Z undo · N next`, 760, 42, 12, PALETTE.muted, 'left');
+    // Budget chip with a coin, prominent like the reference top bar.
+    ctx.fillStyle = 'rgba(255,179,71,0.16)';
+    roundRect(748, 8, 196, 26, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,179,71,0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffd23e';
+    ctx.beginPath(); ctx.arc(764, 21, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#8a5a12';
+    ctx.stroke();
+    text('mk', 764, 21, 8, '#5c3d10', 'center');
+    text(`${st.spent} mk spent`, 780, 21, 13, '#ffe1ae', 'left');
+    text(`Parts ${st.bodies.length} · Chain best ${st.chainBest}`, 960, 21, 12, PALETTE.text, 'left');
+    text(`${Math.round(st.fps)} FPS · Space play · L slow-mo · Z undo · N next`, 760, 44, 12, PALETTE.muted, 'left');
     // Message strip under the top bar, clear of the yard.
     ctx.fillStyle = 'rgba(10,18,36,0.78)';
     ctx.fillRect(PANEL_W, TOP_H, FIELD.width - PANEL_W, 26);
     text(st.message, PANEL_W + 12, TOP_H + 13, 13, '#ffe9c4', 'left');
     if (st.won) {
-      ctx.fillStyle = 'rgba(10,30,18,0.88)';
-      roundRect(430, 120, 420, 74, 12);
+      ctx.fillStyle = 'rgba(10,30,18,0.9)';
+      roundRect(410, 112, 460, 96, 14);
       ctx.fill();
       ctx.strokeStyle = PALETTE.good;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
-      text('CHALLENGE COMPLETE!', 640, 146, 20, PALETTE.good, 'center');
-      text('Press N for the next challenge', 640, 172, 13, PALETTE.text, 'center');
+      ctx.strokeStyle = 'rgba(255,210,62,0.7)';
+      ctx.lineWidth = 1.2;
+      roundRect(418, 120, 444, 80, 10);
+      ctx.stroke();
+      text('CHALLENGE COMPLETE!', 640, 140, 21, PALETTE.good, 'center');
+      const wonStars = challenge ? (st.stars[challenge.id] ?? 0) : 0;
+      text('★★★'.slice(0, wonStars) + '☆☆☆'.slice(0, 3 - wonStars), 640, 166, 22, '#ffd23e', 'center');
+      text(`Budget used ${st.spent} mk · Press N for the next challenge`, 640, 190, 12, PALETTE.text, 'center');
     }
   }
 

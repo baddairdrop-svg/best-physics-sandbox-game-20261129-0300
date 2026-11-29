@@ -19,7 +19,7 @@ export const MAX_BODIES = 140;
  *  cost is the budget price in mk, shown in the HUD as you build. */
 export const PARTS = [
   { id: 'crate', name: 'Crate', key: '1', w: 44, h: 44, mass: 2.2, cost: 10, hint: 'Stackable wooden box; floats' },
-  { id: 'metalcrate', name: 'Steel Box', key: '2', w: 44, h: 44, mass: 6.0, cost: 24, hint: 'Heavy metal crate; sinks' },
+  { id: 'metalcrate', name: 'Steel', key: '2', w: 44, h: 44, mass: 6.0, cost: 24, hint: 'Heavy metal crate; sinks' },
   { id: 'plank', name: 'Plank', key: '3', w: 120, h: 14, mass: 1.4, cost: 15, hint: 'Long board for bridges' },
   { id: 'beam', name: 'Beam', key: '4', w: 150, h: 16, mass: 4.5, cost: 30, hint: 'Heavy steel girder' },
   { id: 'wheel', name: 'Wheel', key: '5', w: 34, h: 34, mass: 1.1, cost: 12, hint: 'Rolls; weld it to a cart' },
@@ -66,14 +66,14 @@ export const CHALLENGES = [
 /** Harbour-at-dusk palette. Materials carry their own colours in render.js. */
 export const PALETTE = {
   backdrop: '#0d1526',
-  skyTop: '#1d2f52',
-  skyMid: '#3a5a8c',
-  skyLow: '#e8a56b',
-  sun: '#ffd9a0',
-  water: '#1b4a6b',
-  waterHi: '#2e7aa8',
-  pier: '#4a4238',
-  pierTop: '#6b5f4d',
+  skyTop: '#2a2350',
+  skyMid: '#7a4470',
+  skyLow: '#f2a65e',
+  sun: '#ffe3a8',
+  water: '#274a72',
+  waterHi: '#5aa0c8',
+  pier: '#5a4a3c',
+  pierTop: '#8a7558',
   steel: '#8fa3b8',
   text: '#f2f5f9',
   muted: '#a8b8cc',
